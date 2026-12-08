@@ -231,8 +231,16 @@ async function processSingleJob(
     }
 
     await applyBtn.scrollIntoViewIfNeeded();
+    const applyRespPromise = jobPage
+      .waitForResponse(
+        (r) => r.url().includes("apply-workflow") && r.request().method() === "POST",
+        { timeout: 8000 },
+      )
+      .catch(() => null);
+
     await applyBtn.click();
-    await jobPage.waitForTimeout(2500);
+    const applyResp = await applyRespPromise;
+    await jobPage.waitForTimeout(2000);
     await checkSecurityChallenge(jobPage);
 
     // Check for multi-step chatbot / questionnaire drawer and try auto-filling from resume
@@ -249,6 +257,7 @@ async function processSingleJob(
           reason: "Requires custom screening answers not in resume",
         };
       }
+      return { status: "applied", reason: "Application submitted after screening answers" };
     }
 
     const bodyText = (
@@ -265,7 +274,8 @@ async function processSingleJob(
 
     if (
       appliedIndicator ||
-      /successfully applied|you have applied|application submitted/i.test(bodyText)
+      /successfully applied|you have applied|application submitted/i.test(bodyText) ||
+      applyResp?.status() === 200
     ) {
       return { status: "applied", reason: "Application submitted on Naukri" };
     }
