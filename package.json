@@ -1,6 +1,7 @@
 {
   "name": "naukri-career-automation",
   "version": "2.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Naukri Career Automation — Cross-platform Naukri & LinkedIn resume updater and resume-matched job auto-apply assistant",

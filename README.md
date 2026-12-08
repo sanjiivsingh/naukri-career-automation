@@ -1,4 +1,15 @@
+<p align="center">
+  <img src="assets/banner.jpg" alt="Naukri Career Automation" width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/logo.png" alt="Naukri Career Automation Logo" width="72" />
+</p>
+
 # Naukri Career Automation — Naukri & LinkedIn Job Assistant
+
+[![Cross-Platform CI](https://github.com/sanjiivsingh/naukri-career-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/sanjiivsingh/naukri-career-automation/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Cross-platform (**macOS, Windows, Linux**) automation that refreshes your Naukri resume daily, parses your skills from your PDF resume, applies to matching jobs **twice a day** (`09:00` & `21:00`) on **Naukri** and **LinkedIn**, analyzes live market trends, and emails you a daily digest—all in a minimized browser window that never steals focus.
 
@@ -144,3 +155,9 @@ npm run resume-schedule
 | `SMTP_PORT` | `465` | Optional SMTP fallback port |
 | `SMTP_USER` | `REPORT_EMAIL` | Optional SMTP fallback username |
 | `SMTP_PASS` | — | Optional SMTP / Gmail App Password |
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE) &copy; 2026 Sanjeev Kumar Singh.

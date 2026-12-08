@@ -4,6 +4,9 @@ import { log, logWarn } from "./logger.js";
 import type { AppliedJobRecord, RunSlot } from "./state.js";
 import type { MarketInsights } from "./trends.js";
 
+const LOGO_URL =
+  "https://raw.githubusercontent.com/sanjiivsingh/naukri-career-automation/main/assets/logo.png";
+
 export interface RunReportData {
   date: string;
   slot: RunSlot;
@@ -220,8 +223,17 @@ export async function sendRunReport(
 
   const htmlBody = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.55;color:#111827;max-width:720px;margin:0 auto;">
-      <h2 style="margin-bottom:4px;color:#0f172a;">👨‍💻 Naukri Career Automation Digest (${report.date})</h2>
-      <p style="margin-top:0;color:#475569;"><strong>Resume:</strong> ${report.resumeFilename} (${report.resumeStatus})</p>
+      <table cellpadding="0" cellspacing="0" style="width:100%;margin-bottom:14px;border-bottom:1px solid #e2e8f0;padding-bottom:12px;">
+        <tr>
+          <td style="width:52px;vertical-align:middle;padding-right:12px;">
+            <img src="${LOGO_URL}" alt="Naukri Career Automation" width="44" height="44" style="width:44px;height:44px;border-radius:10px;display:block;object-fit:cover;" />
+          </td>
+          <td style="vertical-align:middle;">
+            <h2 style="margin:0;color:#0f172a;font-size:20px;">Naukri Career Automation Digest (${report.date})</h2>
+            <div style="color:#475569;font-size:13px;margin-top:2px;"><strong>Resume:</strong> ${report.resumeFilename} (${report.resumeStatus})</div>
+          </td>
+        </tr>
+      </table>
       <ul>
         <li><strong>Total jobs applied today:</strong> ${totalToday} (Naukri: ${naukriApplied.length}, LinkedIn: ${linkedinApplied.length})</li>
         <li><strong>Skipped (External company site):</strong> ${skippedExternal.length}</li>
@@ -262,7 +274,7 @@ export async function sendRunReport(
                       <img src="https://img.icons8.com/ios-filled/20/ffffff/linkedin-2.png" alt="" width="13" height="13" style="vertical-align:middle;margin-right:5px;border:0;" />LinkedIn
                     </a>
                     <a href="https://github.com/sanjiivsingh/naukri-career-automation" style="display:inline-block;background:#ffffff;color:#0f172a;text-decoration:none;padding:5px 12px;border-radius:5px;font-size:12px;font-weight:600;border:1px solid #cbd5e1;">
-                      ⭐ Star on GitHub
+                      <img src="${LOGO_URL}" alt="" width="14" height="14" style="vertical-align:middle;margin-right:5px;border-radius:3px;border:0;" />⭐ Star on GitHub
                     </a>
                   </div>
                 </td>
