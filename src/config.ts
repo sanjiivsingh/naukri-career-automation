@@ -69,6 +69,8 @@ function getDefaultStateDir(): string {
 
 export function loadConfig(): AppConfig {
   const reportEmail = process.env.REPORT_EMAIL?.trim() ?? "";
+  const cliDryRun = process.argv.includes("--dry-run");
+  const cliVisible = process.argv.includes("--visible");
   return {
     username: process.env.NAUKRI_USERNAME?.trim() ?? "",
     password: process.env.NAUKRI_PASSWORD ?? "",
@@ -81,8 +83,8 @@ export function loadConfig(): AppConfig {
       process.env.LINKEDIN_MAX_APPLIES_PER_DAY,
       5,
     ),
-    dryRun: parseBool(process.env.DRY_RUN, false),
-    headless: parseBool(process.env.HEADLESS, true),
+    dryRun: cliDryRun || parseBool(process.env.DRY_RUN, false),
+    headless: cliVisible ? false : parseBool(process.env.HEADLESS, true),
     minimized: parseBool(process.env.BROWSER_MINIMIZED, true),
     maxResumeKb: parsePositiveInt(process.env.MAX_RESUME_KB, 300),
     jobKeywords: parseCsv(process.env.JOB_KEYWORDS, [

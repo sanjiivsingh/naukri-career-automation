@@ -7,7 +7,7 @@
   "scripts": {
     "setup": "tsx src/cli.ts setup",
     "start": "tsx src/index.ts",
-    "dry-run": "DRY_RUN=true HEADLESS=false tsx src/index.ts",
+    "dry-run": "tsx src/index.ts --dry-run --visible",
     "linkedin:login": "tsx src/linkedin-login.ts",
     "status": "tsx src/cli.ts status",
     "stop": "tsx src/cli.ts stop",
