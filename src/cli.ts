@@ -91,7 +91,12 @@ async function runSetup(): Promise<void> {
       "JOB_LOCATIONS",
       "Gurugram,Delhi NCR,Noida,Remote,Bengaluru",
     );
-    const experience = await ask("Years of Experience", "EXPERIENCE_YEARS", "5");
+    const experience = await ask("Relevant Years of Experience", "EXPERIENCE_YEARS", "5");
+    const totalExperience = await ask(
+      "Total Years of Experience",
+      "TOTAL_EXPERIENCE_YEARS",
+      experience,
+    );
     const noticePeriod = await ask(
       "Notice Period in days (0 for immediate joiner)",
       "NOTICE_PERIOD_DAYS",
@@ -110,6 +115,20 @@ async function runSetup(): Promise<void> {
       "CURRENT_LOCATION",
       locations.split(",")[0]?.trim() || "",
     );
+    const highestQualification = await ask(
+      "Highest Qualification (e.g. BCA, B.Tech, MCA — optional)",
+      "HIGHEST_QUALIFICATION",
+    );
+    const willingToRelocate = await ask(
+      "Willing to relocate? (true/false)",
+      "WILLING_TO_RELOCATE",
+      "true",
+    );
+    const holdingOffer = await ask(
+      "Currently holding another offer? (true/false)",
+      "HOLDING_OFFER",
+      "false",
+    );
 
     const envLines = [
       `NAUKRI_USERNAME=${username}`,
@@ -125,11 +144,15 @@ async function runSetup(): Promise<void> {
       `JOB_KEYWORDS=${keywords}`,
       `JOB_LOCATIONS=${locations}`,
       `EXPERIENCE_YEARS=${experience}`,
+      `TOTAL_EXPERIENCE_YEARS=${totalExperience}`,
       `NOTICE_PERIOD_DAYS=${noticePeriod}`,
       `CURRENT_CTC=${currentCtc}`,
       `EXPECTED_CTC=${expectedCtc}`,
       `CURRENT_LOCATION=${currentLocation}`,
-      `JOB_FRESHNESS_DAYS=${existing.JOB_FRESHNESS_DAYS ?? "7"}`,
+      `HIGHEST_QUALIFICATION=${highestQualification}`,
+      `WILLING_TO_RELOCATE=${willingToRelocate}`,
+      `HOLDING_OFFER=${holdingOffer}`,
+      `JOB_FRESHNESS_DAYS=${existing.JOB_FRESHNESS_DAYS ?? "15"}`,
       `MAX_APPLIES_PER_DAY=${existing.MAX_APPLIES_PER_DAY ?? "10"}`,
       `MIN_MATCH_SCORE=${existing.MIN_MATCH_SCORE ?? "20"}`,
       `LINKEDIN_LOCATION=${existing.LINKEDIN_LOCATION ?? "India"}`,

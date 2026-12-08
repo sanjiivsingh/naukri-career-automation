@@ -40,6 +40,8 @@ export async function sendRunReport(
   const alreadyApplied = report.allJobsToday.filter((j) => j.status === "already_applied");
   const failed = report.allJobsToday.filter((j) => j.status === "failed");
 
+  const unansweredJobs = skippedQuestionnaire.filter((j) => j.unansweredQuestion);
+
   const subject = `[Career Automation] ${report.date} Daily Report: ${totalToday} jobs applied`;
 
   const jobListText =
@@ -53,6 +55,36 @@ export async function sendRunReport(
               `   URL: ${job.url}`,
           )
           .join("\n");
+
+  const unansweredText =
+    unansweredJobs.length === 0
+      ? ""
+      : [
+          "",
+          "=== Unanswered Recruiter Questions (Action Needed) ===",
+          ...unansweredJobs.map(
+            (j, idx) =>
+              `${idx + 1}. ${j.title} @ ${j.company}\n   Question: ${j.unansweredQuestion}` +
+              (j.availableOptions?.length
+                ? `\n   Options: ${j.availableOptions.join(" | ")}`
+                : ""),
+          ),
+          "",
+          "How to enable auto-answering for these in future runs:",
+          "1. Open your terminal in the naukri-career-automation folder.",
+          "2. Run: npm run setup",
+          "3. Enter missing details (such as CURRENT_CTC, EXPECTED_CTC, NOTICE_PERIOD_DAYS, CURRENT_LOCATION, HIGHEST_QUALIFICATION, TOTAL_EXPERIENCE_YEARS).",
+          "4. Save & exit — future runs will automatically pick up your new answers.",
+        ].join("\n");
+
+  const creditText = [
+    "",
+    "---",
+    "Built by Sanjeev Kumar Singh",
+    "GitHub  : https://github.com/sanjiivsingh",
+    "LinkedIn: https://www.linkedin.com/in/sanjiivsingh/",
+    "Repo    : https://github.com/sanjiivsingh/naukri-career-automation",
+  ].join("\n");
 
   const textBody = [
     `Daily Career Automation Report (${report.date})`,
@@ -69,7 +101,9 @@ export async function sendRunReport(
     "",
     "=== Actual Jobs Applied Today ===",
     jobListText,
+    unansweredText,
     report.errors.length > 0 ? `\nWarnings/Errors:\n- ${report.errors.join("\n- ")}` : "",
+    creditText,
   ]
     .filter(Boolean)
     .join("\n");
@@ -105,8 +139,37 @@ export async function sendRunReport(
           </tbody>
         </table>`;
 
+  const unansweredHtml =
+    unansweredJobs.length === 0
+      ? ""
+      : `
+        <h3>Unanswered Recruiter Questions (Action Needed)</h3>
+        <ul>
+          ${unansweredJobs
+            .map(
+              (j) =>
+                `<li><strong>${j.title}</strong> @ ${j.company}<br/>
+                 <em>Question:</em> ${j.unansweredQuestion}` +
+                (j.availableOptions?.length
+                  ? `<br/><em>Options:</em> ${j.availableOptions.join(" | ")}`
+                  : "") +
+                `</li>`,
+            )
+            .join("")}
+        </ul>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:6px;margin-top:8px;">
+          <strong>How to update your answers so future runs apply automatically:</strong>
+          <ol style="margin:6px 0 0 18px;padding:0;">
+            <li>Open your terminal in the <code>naukri-career-automation</code> directory.</li>
+            <li>Run <code>npm run setup</code>.</li>
+            <li>Update your details (e.g., <code>CURRENT_CTC</code>, <code>EXPECTED_CTC</code>, <code>NOTICE_PERIOD_DAYS</code>, <code>CURRENT_LOCATION</code>, <code>HIGHEST_QUALIFICATION</code>, <code>TOTAL_EXPERIENCE_YEARS</code>).</li>
+            <li>Press Enter to keep unchanged settings — the next scheduled run will use the updated <code>.env</code> automatically.</li>
+          </ol>
+        </div>
+      `;
+
   const htmlBody = `
-    <div style="font-family:sans-serif;line-height:1.5;">
+    <div style="font-family:sans-serif;line-height:1.5;color:#111827;">
       <h2>Daily Career Automation Report (${report.date})</h2>
       <p><strong>Resume:</strong> ${report.resumeFilename} (${report.resumeStatus})</p>
       <ul>
@@ -118,11 +181,20 @@ export async function sendRunReport(
       </ul>
       <h3>Actual Jobs Applied Today</h3>
       ${jobRowsHtml}
+      ${unansweredHtml}
       ${
         report.errors.length > 0
           ? `<h3>Warnings / Errors</h3><ul>${report.errors.map((e) => `<li>${e}</li>`).join("")}</ul>`
           : ""
       }
+      <hr style="margin:24px 0 12px;border:none;border-top:1px solid #e5e7eb;" />
+      <p style="font-size:12px;color:#4b5563;">
+        Built by <strong>Sanjeev Kumar Singh</strong><br/>
+        Follow me on
+        <a href="https://github.com/sanjiivsingh">GitHub</a> &middot;
+        <a href="https://www.linkedin.com/in/sanjiivsingh/">LinkedIn</a> &middot;
+        <a href="https://github.com/sanjiivsingh/naukri-career-automation">Project Repository</a>
+      </p>
     </div>
   `;
 

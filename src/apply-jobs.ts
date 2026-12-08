@@ -95,6 +95,13 @@ async function extractJobCards(page: Page): Promise<JobListing[]> {
   });
 }
 
+function detectQualificationFromResume(profile: ResumeProfile): string | null {
+  const match = profile.rawText.match(
+    /\b(B\.?Tech|M\.?Tech|B\.?E\.?|M\.?E\.?|BCA|MCA|B\.?Sc|M\.?Sc|MBA|Bachelor(?:'s)?|Master(?:'s)?)\b/i,
+  );
+  return match ? match[1] : null;
+}
+
 function resolveScreeningAnswer(
   questionText: string,
   profile: ResumeProfile,
@@ -119,8 +126,11 @@ function resolveScreeningAnswer(
     return config.currentCtc || null;
   }
 
+  if (/total\s*(?:work\s*)?experience/i.test(q)) {
+    return String(config.totalExperienceYears);
+  }
+
   if (/experience|how many years|yrs|years of/i.test(q)) {
-    // If asking about a specific tool/skill (e.g. "in Rsa Archer"), verify it appears in the resume
     const topicMatch = q.match(/(?:experience|exp)\s+(?:do you have\s+)?(?:in|with|on)\s+([a-z0-9 .+#/-]{2,35})/i);
     if (topicMatch) {
       const topic = topicMatch[1].replace(/[?.,!]+$/, "").trim();
@@ -136,18 +146,41 @@ function resolveScreeningAnswer(
     return String(config.noticePeriodDays);
   }
 
-  if (/current\s*location|where.*located|city/i.test(q)) {
+  if (/current\s*location|where.*located|reside|city/i.test(q)) {
     return config.currentLocation || config.jobLocations[0] || null;
   }
 
+  if (/qualification|highest\s*degree|education/i.test(q)) {
+    return config.highestQualification || detectQualificationFromResume(profile);
+  }
+
   return null;
+}
+
+function optionMatchesYears(optionText: string, years: number): boolean {
+  const t = optionText.toLowerCase().trim();
+  const lt = t.match(/<\s*(\d+)/);
+  if (lt) return years < Number(lt[1]);
+  const gt = t.match(/>\s*(\d+)|(\d+)\s*\+/);
+  if (gt) return years >= Number(gt[1] || gt[2]);
+  const range = t.match(/(\d+)\s*[-–to]+\s*(\d+)/);
+  if (range) return years >= Number(range[1]) && years <= Number(range[2]);
+  const exact = t.match(/^(\d+)\s*(?:yrs?|years?)?$/);
+  if (exact) return years === Number(exact[1]);
+  return false;
+}
+
+interface ScreeningResult {
+  filled: boolean;
+  unansweredQuestion?: string;
+  availableOptions?: string[];
 }
 
 async function tryFillNaukriScreening(
   jobPage: Page,
   profile: ResumeProfile,
   config: AppConfig,
-): Promise<boolean> {
+): Promise<ScreeningResult> {
   const deadline = Date.now() + 18000;
 
   for (let step = 0; step < 6 && Date.now() < deadline; step++) {
@@ -158,27 +191,39 @@ async function tryFillNaukriScreening(
     ]);
 
     if (!drawer) {
-      return true;
+      return { filled: true };
     }
 
     const drawerText = (await drawer.innerText().catch(() => "")).slice(0, 3000);
     if (/successfully applied|application submitted|you have applied/i.test(drawerText)) {
-      return true;
+      return { filled: true };
     }
 
-    // Prefer the latest bot question bubble if present
     const botBubbles = drawer.locator(".botMsg, [class*='botMsg'], [class*='botItem']");
     const bubbleCount = await botBubbles.count().catch(() => 0);
-    const questionText =
+    const questionText = (
       bubbleCount > 0
         ? (await botBubbles.nth(bubbleCount - 1).innerText().catch(() => "")) || drawerText
-        : drawerText;
+        : drawerText
+    )
+      .replace(/\s+/g, " ")
+      .trim();
 
     const inputEl = await firstVisible([
       drawer.locator(
         "input[type='text']:not([disabled]), input[type='number']:not([disabled]), textarea:not([disabled]), [contenteditable='true']",
       ),
     ]);
+
+    const optionLocators = drawer.locator("label, input[type='radio'], input[type='checkbox']");
+    const optionTexts = (
+      await drawer
+        .locator("label")
+        .allInnerTexts()
+        .catch(() => [])
+    )
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
 
     let answered = false;
 
@@ -192,7 +237,11 @@ async function tryFillNaukriScreening(
       if (!currentVal) {
         const answer = resolveScreeningAnswer(questionText, profile, config);
         if (!answer) {
-          return false;
+          return {
+            filled: false,
+            unansweredQuestion: questionText.slice(0, 220),
+            availableOptions: optionTexts.slice(0, 10),
+          };
         }
         await inputEl.click().catch(() => {});
         await inputEl.fill(answer);
@@ -222,13 +271,50 @@ async function tryFillNaukriScreening(
         await opt.click().catch(() => {});
         answered = true;
       }
-    } else if (/willing to relocate|relocate|living in/i.test(questionText)) {
-      const yesOption = await firstVisible([
-        drawer.locator("label:has-text('Yes'), button:has-text('Yes')"),
-      ]);
-      if (yesOption) {
-        await yesOption.click().catch(() => {});
+    } else if (/serving\s*notice/i.test(questionText)) {
+      const ans = config.noticePeriodDays > 0 ? "Yes" : "No";
+      const opt = drawer.locator(`label:has-text('${ans}'), button:has-text('${ans}')`).first();
+      if (await opt.isVisible().catch(() => false)) {
+        await opt.click().catch(() => {});
         answered = true;
+      }
+    } else if (/holding.*offer|offer in hand/i.test(questionText)) {
+      const ans = config.holdingOffer ? "Yes" : "No";
+      const opt = drawer.locator(`label:has-text('${ans}'), button:has-text('${ans}')`).first();
+      if (await opt.isVisible().catch(() => false)) {
+        await opt.click().catch(() => {});
+        answered = true;
+      }
+    } else if (/willing to relocate|relocate|living in|comfortable working from|work from office/i.test(questionText)) {
+      const ans = config.willingToRelocate ? "Yes" : "No";
+      const opt = drawer.locator(`label:has-text('${ans}'), button:has-text('${ans}')`).first();
+      if (await opt.isVisible().catch(() => false)) {
+        await opt.click().catch(() => {});
+        answered = true;
+      }
+    } else if (/bachelor|master|degree|graduation|qualification/i.test(questionText)) {
+      const hasDeg = Boolean(config.highestQualification || detectQualificationFromResume(profile));
+      if (hasDeg) {
+        const opt = drawer.locator("label:has-text('Yes'), button:has-text('Yes')").first();
+        if (await opt.isVisible().catch(() => false)) {
+          await opt.click().catch(() => {});
+          answered = true;
+        }
+      }
+    } else if (/experience|how many years|yrs/i.test(questionText) && optionTexts.length > 0) {
+      const topicMatch = questionText
+        .toLowerCase()
+        .match(/(?:experience|exp)\s+(?:do you have\s+)?(?:in|with|on)\s+([a-z0-9 .+#/-]{2,35})/i);
+      const topic = topicMatch?.[1]?.replace(/[?.,!]+$/, "").trim();
+      const isGeneric = !topic || /^(?:total|relevant|overall|it|software|cloud|devops|devsecops|work)$/i.test(topic);
+      if (isGeneric || profile.rawText.toLowerCase().includes(topic)) {
+        const matchedIdx = optionTexts.findIndex((opt) =>
+          optionMatchesYears(opt, config.experienceYears),
+        );
+        if (matchedIdx >= 0) {
+          await drawer.locator("label").nth(matchedIdx).click().catch(() => {});
+          answered = true;
+        }
       }
     } else if (/do you have|are you|experience in|worked on/i.test(questionText)) {
       const hasMatchingSkill = profile.skills.some((s) =>
@@ -243,10 +329,29 @@ async function tryFillNaukriScreening(
           answered = true;
         }
       }
+    } else if ((await drawer.locator("input[type='checkbox']").count().catch(() => 0)) > 0) {
+      // Check matching skill/location checkboxes
+      for (let i = 0; i < optionTexts.length; i++) {
+        const optLower = optionTexts[i].toLowerCase();
+        const matches =
+          profile.skills.some((s) => optLower.includes(s)) ||
+          config.jobLocations.some((l) => optLower.includes(l.toLowerCase())) ||
+          /i agree|confirm/i.test(optLower);
+        if (matches) {
+          await drawer.locator("label").nth(i).click().catch(() => {});
+          answered = true;
+        }
+      }
     }
 
+    void optionLocators;
+
     if (!answered) {
-      return false;
+      return {
+        filled: false,
+        unansweredQuestion: questionText.slice(0, 220),
+        availableOptions: optionTexts.slice(0, 10),
+      };
     }
 
     const submitOrNext = await firstVisible([
@@ -255,7 +360,11 @@ async function tryFillNaukriScreening(
       ),
     ]);
     if (!submitOrNext) {
-      return false;
+      return {
+        filled: false,
+        unansweredQuestion: questionText.slice(0, 220),
+        availableOptions: optionTexts.slice(0, 10),
+      };
     }
 
     await submitOrNext.click({ timeout: 3000 }).catch(() => {});
@@ -265,11 +374,14 @@ async function tryFillNaukriScreening(
       await jobPage.locator("body").innerText().catch(() => "")
     ).slice(0, 8000);
     if (/successfully applied|you have applied|application submitted/i.test(bodyAfter)) {
-      return true;
+      return { filled: true };
     }
   }
 
-  return false;
+  return {
+    filled: false,
+    unansweredQuestion: "Multi-step screening exceeded timeout",
+  };
 }
 
 async function processSingleJob(
@@ -277,7 +389,12 @@ async function processSingleJob(
   job: JobListing,
   profile: ResumeProfile,
   config: AppConfig,
-): Promise<{ status: JobOutcomeStatus; reason: string }> {
+): Promise<{
+  status: JobOutcomeStatus;
+  reason: string;
+  unansweredQuestion?: string;
+  availableOptions?: string[];
+}> {
   const jobPage = await context.newPage();
   jobPage.setDefaultTimeout(15000);
 
@@ -349,11 +466,13 @@ async function processSingleJob(
     ]);
 
     if (questionnaire) {
-      const filled = await tryFillNaukriScreening(jobPage, profile, config);
-      if (!filled) {
+      const screening = await tryFillNaukriScreening(jobPage, profile, config);
+      if (!screening.filled) {
         return {
           status: "skipped_questionnaire",
           reason: "Requires custom screening answers not in resume",
+          unansweredQuestion: screening.unansweredQuestion,
+          availableOptions: screening.availableOptions,
         };
       }
       return { status: "applied", reason: "Application submitted after screening answers" };
@@ -516,6 +635,8 @@ export async function runAutoApply(
           matchedSkills,
           status: outcome.status,
           reason: outcome.reason,
+          unansweredQuestion: outcome.unansweredQuestion,
+          availableOptions: outcome.availableOptions,
           timestamp: new Date().toISOString(),
           date: today,
         });

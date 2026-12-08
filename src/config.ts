@@ -18,6 +18,7 @@ export interface AppConfig {
   jobKeywords: string[];
   jobLocations: string[];
   experienceYears: number;
+  totalExperienceYears: number;
   jobFreshnessDays: number;
   maxAppliesPerDay: number;
   minMatchScore: number;
@@ -25,6 +26,9 @@ export interface AppConfig {
   currentCtc: string;
   expectedCtc: string;
   currentLocation: string;
+  highestQualification: string;
+  willingToRelocate: boolean;
+  holdingOffer: boolean;
   resumeDir: string;
   artifactsDir: string;
   stateDir: string;
@@ -107,13 +111,20 @@ export function loadConfig(): AppConfig {
       "Bengaluru",
     ]),
     experienceYears: parsePositiveInt(process.env.EXPERIENCE_YEARS, 5),
-    jobFreshnessDays: parsePositiveInt(process.env.JOB_FRESHNESS_DAYS, 7),
+    totalExperienceYears: parsePositiveInt(
+      process.env.TOTAL_EXPERIENCE_YEARS,
+      parsePositiveInt(process.env.EXPERIENCE_YEARS, 5),
+    ),
+    jobFreshnessDays: parsePositiveInt(process.env.JOB_FRESHNESS_DAYS, 15),
     maxAppliesPerDay: parsePositiveInt(process.env.MAX_APPLIES_PER_DAY, 10),
     minMatchScore: parseNonNegativeInt(process.env.MIN_MATCH_SCORE, 20),
     noticePeriodDays: parseNonNegativeInt(process.env.NOTICE_PERIOD_DAYS, 0),
     currentCtc: process.env.CURRENT_CTC?.trim() ?? "",
     expectedCtc: process.env.EXPECTED_CTC?.trim() ?? "",
     currentLocation: process.env.CURRENT_LOCATION?.trim() ?? "",
+    highestQualification: process.env.HIGHEST_QUALIFICATION?.trim() ?? "",
+    willingToRelocate: parseBool(process.env.WILLING_TO_RELOCATE, true),
+    holdingOffer: parseBool(process.env.HOLDING_OFFER, false),
     resumeDir: path.resolve("resume"),
     artifactsDir: path.resolve("artifacts"),
     stateDir: getDefaultStateDir(),

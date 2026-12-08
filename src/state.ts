@@ -20,6 +20,8 @@ export interface AppliedJobRecord {
   matchedSkills: string[];
   status: JobOutcomeStatus;
   reason: string;
+  unansweredQuestion?: string;
+  availableOptions?: string[];
   timestamp: string;
   date: string;
 }

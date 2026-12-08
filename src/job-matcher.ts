@@ -70,7 +70,7 @@ export function scoreJobMatch(
   profile: ResumeProfile,
   options: { experienceYears: number; minMatchScore: number; jobFreshnessDays?: number },
 ): JobMatchResult {
-  const maxDays = options.jobFreshnessDays ?? 7;
+  const maxDays = options.jobFreshnessDays ?? 15;
   const postedDays = parsePostedDays(job.postedAgeText ?? job.snippet);
   if (postedDays !== null && postedDays > maxDays) {
     return {

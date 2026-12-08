@@ -83,7 +83,7 @@ npm run resume-schedule
 
 ## What the Application Does Automatically
 1. **Daily Resume Refresh (Naukri)**: Date-stamps your single `.pdf` in `resume/` and uploads it to Naukri once per day.
-2. **Resume-Driven Matching**: Extracts skills from your PDF and scores jobs (`0–100`), filtering strictly to jobs posted within the last **7 days** (`JOB_FRESHNESS_DAYS=7`), including DevOps, DevSecOps, Cloud, Platform, Freelance, and Contract roles.
+2. **Resume-Driven Matching**: Extracts skills from your PDF and scores jobs (`0–100`), filtering strictly to jobs posted within the last **15 days** (`JOB_FRESHNESS_DAYS=15`), including DevOps, DevSecOps, Cloud, Platform, Freelance, and Contract roles.
 3. **Smart Screening Box Auto-Fill**: Automatically fills relevant **years of experience** (`EXPERIENCE_YEARS`), **notice period** (`NOTICE_PERIOD_DAYS`), and matching skill Yes/No prompts; skips external company-site redirects and unknown custom questionnaires safely.
 4. **Minimized Browser + Auto-Geolocation**: Runs Chromium minimized (`BROWSER_MINIMIZED=true`) so it does not steal focus, and automatically grants browser location permissions.
 5. **Twice-Daily Email Summary**: Emails your `REPORT_EMAIL` after each AM/PM run with the number of jobs applied today and links to each job.
@@ -122,12 +122,16 @@ npm run resume-schedule
 | `MAX_RESUME_KB` | `300` | Maximum allowed PDF size in KiB |
 | `JOB_KEYWORDS` | `DevSecOps,DevOps,Cloud Engineer,Azure DevOps,Platform Engineer,Freelance DevOps,Contract DevOps` | Comma-separated search queries |
 | `JOB_LOCATIONS` | `Bengaluru,Pune,Hyderabad,Delhi NCR,Remote` | Preferred locations |
-| `EXPERIENCE_YEARS` | `5` | Years of experience for search and screening forms |
+| `EXPERIENCE_YEARS` | `5` | Relevant years of experience for search and screening forms |
+| `TOTAL_EXPERIENCE_YEARS` | `5` | Total years of experience for screening forms |
 | `NOTICE_PERIOD_DAYS` | `0` | Notice period in days (`0` = immediate joiner) |
 | `CURRENT_CTC` | — | Optional current CTC (e.g., `15 LPA`) for screening forms |
 | `EXPECTED_CTC` | — | Optional expected CTC (e.g., `20 LPA`) for screening forms |
 | `CURRENT_LOCATION` | — | Optional current city for screening forms |
-| `JOB_FRESHNESS_DAYS` | `7` | Only consider jobs posted within N days |
+| `HIGHEST_QUALIFICATION` | — | Optional degree (e.g., `BCA`, `B.Tech`, `MCA`) |
+| `WILLING_TO_RELOCATE` | `true` | Auto-answer relocation/office prompts |
+| `HOLDING_OFFER` | `false` | Auto-answer offer-in-hand prompts |
+| `JOB_FRESHNESS_DAYS` | `15` | Only consider jobs posted within N days |
 | `MAX_APPLIES_PER_DAY` | `10` | Maximum Naukri applications per day |
 | `MIN_MATCH_SCORE` | `20` | Minimum resume-match score (0–100) |
 | `LINKEDIN_LOCATION` | `India` | Location filter for LinkedIn job search |
