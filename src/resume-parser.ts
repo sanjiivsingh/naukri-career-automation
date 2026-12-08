@@ -92,19 +92,42 @@ export function extractNameAndRole(
   let firstName = "Candidate";
   let lastName = "Resume";
 
-  for (const line of lines) {
-    if (
-      /@|https?:\/\/|linkedin\.com|github\.com|\+?\d[\d\s-]{6,}|^(resume|curriculum vitae|cv|profile|summary)$/i.test(
-        line,
-      )
-    ) {
-      continue;
+  // Try leading text before role/separator (handles both newline and single-line PDF extraction)
+  const headerChunk = rawText
+    .slice(0, 200)
+    .split(/\r?\n|\||@|\b(?:Cloud|DevSecOps|DevOps|Platform|Site|SRE|Software|Senior|Lead|Principal|Full|Backend|Frontend|Data|Engineer|Architect|Consultant)\b/i)[0]
+    ?.replace(/\s+/g, " ")
+    .trim();
+
+  if (
+    headerChunk &&
+    !/^(resume|curriculum vitae|cv|profile|summary)$/i.test(headerChunk)
+  ) {
+    const headerWords = headerChunk
+      .split(/\s+/)
+      .map(toTitleWord)
+      .filter((w) => /^[A-Za-z]+$/.test(w));
+    if (headerWords.length >= 2 && headerWords.length <= 4) {
+      firstName = headerWords[0];
+      lastName = headerWords[headerWords.length - 1];
     }
-    const words = line.split(/\s+/).map(toTitleWord).filter(Boolean);
-    if (words.length >= 2 && words.length <= 4 && words.every((w) => /^[A-Za-z]+$/.test(w))) {
-      firstName = words[0];
-      lastName = words[words.length - 1];
-      break;
+  }
+
+  if (firstName === "Candidate") {
+    for (const line of lines) {
+      if (
+        /@|https?:\/\/|linkedin\.com|github\.com|\+?\d[\d\s-]{6,}|^(resume|curriculum vitae|cv|profile|summary)$/i.test(
+          line,
+        )
+      ) {
+        continue;
+      }
+      const words = line.split(/\s+/).map(toTitleWord).filter(Boolean);
+      if (words.length >= 2 && words.length <= 4 && words.every((w) => /^[A-Za-z]+$/.test(w))) {
+        firstName = words[0];
+        lastName = words[words.length - 1];
+        break;
+      }
     }
   }
 
