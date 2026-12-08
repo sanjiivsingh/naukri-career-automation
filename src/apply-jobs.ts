@@ -95,12 +95,50 @@ async function extractJobCards(page: Page): Promise<JobListing[]> {
   });
 }
 
+function resolveScreeningAnswer(
+  questionText: string,
+  config: AppConfig,
+): string | null {
+  const q = questionText.toLowerCase();
+
+  if (/current\s*(?:ctc|salary|package).*expected|expected.*current\s*(?:ctc|salary|package)/i.test(q)) {
+    if (config.currentCtc && config.expectedCtc) {
+      return `Current CTC: ${config.currentCtc}, Expected CTC: ${config.expectedCtc}`;
+    }
+    if (config.expectedCtc) return config.expectedCtc;
+    if (config.currentCtc) return config.currentCtc;
+    return null;
+  }
+
+  if (/expected\s*(?:ctc|salary|package|compensation)/i.test(q)) {
+    return config.expectedCtc || null;
+  }
+
+  if (/current\s*(?:ctc|salary|package|compensation)/i.test(q)) {
+    return config.currentCtc || null;
+  }
+
+  if (/experience|how many years|yrs|years of/i.test(q)) {
+    return String(config.experienceYears);
+  }
+
+  if (/notice\s*period|how soon|join/i.test(q)) {
+    return String(config.noticePeriodDays);
+  }
+
+  if (/current\s*location|where.*located|city/i.test(q)) {
+    return config.currentLocation || config.jobLocations[0] || null;
+  }
+
+  return null;
+}
+
 async function tryFillNaukriScreening(
   jobPage: Page,
   profile: ResumeProfile,
   config: AppConfig,
 ): Promise<boolean> {
-  for (let step = 0; step < 5; step++) {
+  for (let step = 0; step < 6; step++) {
     const drawer = await firstVisible([
       jobPage.locator(".chatbot_Drawer, [class*='chatbot']"),
       jobPage.locator(".apply-questionnaire, [class*='questionnaire']"),
@@ -111,36 +149,57 @@ async function tryFillNaukriScreening(
       return true;
     }
 
-    const drawerText = (await drawer.innerText().catch(() => "")).slice(0, 2000);
+    const drawerText = (await drawer.innerText().catch(() => "")).slice(0, 3000);
     if (/successfully applied|application submitted|you have applied/i.test(drawerText)) {
       return true;
     }
 
+    // Prefer the latest bot question bubble if present
+    const botBubbles = drawer.locator(".botMsg, [class*='botMsg'], [class*='botItem']");
+    const bubbleCount = await botBubbles.count().catch(() => 0);
+    const questionText =
+      bubbleCount > 0
+        ? (await botBubbles.nth(bubbleCount - 1).innerText().catch(() => "")) || drawerText
+        : drawerText;
+
     const inputEl = await firstVisible([
-      drawer.locator("input[type='text']:not([disabled]), input[type='number']:not([disabled]), textarea:not([disabled])"),
+      drawer.locator(
+        "input[type='text']:not([disabled]), input[type='number']:not([disabled]), textarea:not([disabled]), [contenteditable='true']",
+      ),
     ]);
 
     if (inputEl) {
-      const currentVal = (await inputEl.inputValue().catch(() => "")).trim();
+      const tagName = await inputEl.evaluate((el) => el.tagName.toLowerCase()).catch(() => "input");
+      const currentVal =
+        tagName === "input" || tagName === "textarea"
+          ? (await inputEl.inputValue().catch(() => "")).trim()
+          : (await inputEl.innerText().catch(() => "")).trim();
+
       if (!currentVal) {
-        if (/experience|how many years|yrs|years of/i.test(drawerText)) {
-          await inputEl.fill(String(config.experienceYears));
-        } else if (/notice\s*period|how soon|join/i.test(drawerText)) {
-          await inputEl.fill(String(config.noticePeriodDays));
-        } else {
+        const answer = resolveScreeningAnswer(questionText, config);
+        if (!answer) {
           return false;
         }
+        await inputEl.click().catch(() => {});
+        await inputEl.fill(answer);
       }
-    } else if (/notice\s*period|how soon|join/i.test(drawerText) && config.noticePeriodDays === 0) {
+    } else if (/notice\s*period|how soon|join/i.test(questionText) && config.noticePeriodDays === 0) {
       const immediateOpt = await firstVisible([
         drawer.locator("label:has-text('Immediate'), button:has-text('Immediate')"),
       ]);
       if (immediateOpt) {
         await immediateOpt.click().catch(() => {});
       }
-    } else if (/do you have|are you|experience in|worked on/i.test(drawerText)) {
+    } else if (/willing to relocate|relocate/i.test(questionText)) {
+      const yesOption = await firstVisible([
+        drawer.locator("label:has-text('Yes'), button:has-text('Yes')"),
+      ]);
+      if (yesOption) {
+        await yesOption.click().catch(() => {});
+      }
+    } else if (/do you have|are you|experience in|worked on/i.test(questionText)) {
       const hasMatchingSkill = profile.skills.some((s) =>
-        drawerText.toLowerCase().includes(s),
+        questionText.toLowerCase().includes(s),
       );
       if (hasMatchingSkill) {
         const yesOption = await firstVisible([
@@ -153,7 +212,9 @@ async function tryFillNaukriScreening(
     }
 
     const submitOrNext = await firstVisible([
-      drawer.locator("button:has-text('Save'), button:has-text('Submit'), button:has-text('Next'), div.sendMsg, button.sendMsg"),
+      drawer.locator(
+        "button:has-text('Save'):not([disabled]), button:has-text('Submit'):not([disabled]), button:has-text('Next'):not([disabled]), div.sendMsg, button.sendMsg",
+      ),
     ]);
     if (!submitOrNext) {
       return false;

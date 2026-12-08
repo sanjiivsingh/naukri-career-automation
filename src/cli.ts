@@ -97,6 +97,19 @@ async function runSetup(): Promise<void> {
       "NOTICE_PERIOD_DAYS",
       "0",
     );
+    const currentCtc = await ask(
+      "Current CTC (e.g. 15 LPA — optional, used for screening forms)",
+      "CURRENT_CTC",
+    );
+    const expectedCtc = await ask(
+      "Expected CTC (e.g. 20 LPA — optional, used for screening forms)",
+      "EXPECTED_CTC",
+    );
+    const currentLocation = await ask(
+      "Current City / Location (optional, used for screening forms)",
+      "CURRENT_LOCATION",
+      locations.split(",")[0]?.trim() || "",
+    );
 
     const envLines = [
       `NAUKRI_USERNAME=${username}`,
@@ -113,6 +126,9 @@ async function runSetup(): Promise<void> {
       `JOB_LOCATIONS=${locations}`,
       `EXPERIENCE_YEARS=${experience}`,
       `NOTICE_PERIOD_DAYS=${noticePeriod}`,
+      `CURRENT_CTC=${currentCtc}`,
+      `EXPECTED_CTC=${expectedCtc}`,
+      `CURRENT_LOCATION=${currentLocation}`,
       `JOB_FRESHNESS_DAYS=${existing.JOB_FRESHNESS_DAYS ?? "7"}`,
       `MAX_APPLIES_PER_DAY=${existing.MAX_APPLIES_PER_DAY ?? "10"}`,
       `MIN_MATCH_SCORE=${existing.MIN_MATCH_SCORE ?? "20"}`,

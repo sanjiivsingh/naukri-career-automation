@@ -22,6 +22,9 @@ export interface AppConfig {
   maxAppliesPerDay: number;
   minMatchScore: number;
   noticePeriodDays: number;
+  currentCtc: string;
+  expectedCtc: string;
+  currentLocation: string;
   resumeDir: string;
   artifactsDir: string;
   stateDir: string;
@@ -108,6 +111,9 @@ export function loadConfig(): AppConfig {
     maxAppliesPerDay: parsePositiveInt(process.env.MAX_APPLIES_PER_DAY, 10),
     minMatchScore: parseNonNegativeInt(process.env.MIN_MATCH_SCORE, 20),
     noticePeriodDays: parseNonNegativeInt(process.env.NOTICE_PERIOD_DAYS, 0),
+    currentCtc: process.env.CURRENT_CTC?.trim() ?? "",
+    expectedCtc: process.env.EXPECTED_CTC?.trim() ?? "",
+    currentLocation: process.env.CURRENT_LOCATION?.trim() ?? "",
     resumeDir: path.resolve("resume"),
     artifactsDir: path.resolve("artifacts"),
     stateDir: getDefaultStateDir(),
