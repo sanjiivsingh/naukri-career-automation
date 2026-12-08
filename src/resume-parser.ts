@@ -7,7 +7,7 @@ export interface ResumeProfile {
   roleTerms: string[];
 }
 
-const KNOWN_SKILLS = [
+export const KNOWN_SKILLS = [
   "azure",
   "aws",
   "gcp",

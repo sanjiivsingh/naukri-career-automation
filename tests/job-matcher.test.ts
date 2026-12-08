@@ -30,17 +30,23 @@ test("scoreJobMatch accepts strong DevSecOps job match", () => {
       company: "Example Corp",
       experienceText: "4-8 Yrs",
       location: "Gurugram",
-      snippet: "Azure, Terraform, AKS, Kubernetes, GitHub Actions, Trivy, Checkov",
+      snippet: "Azure, Terraform, AKS, Kubernetes, GitHub Actions, Trivy, Checkov, AWS",
       url: "https://www.naukri.com/job-listings-123456",
     },
     profile,
-    { experienceYears: 5, minMatchScore: 20 },
+    {
+      experienceYears: 5,
+      minMatchScore: 30,
+      preferredLocations: ["Gurugram"],
+    },
   );
 
   assert.equal(result.eligible, true);
   assert.ok(result.score >= 70);
   assert.ok(result.matchedSkills.includes("azure"));
   assert.ok(result.matchedSkills.includes("terraform"));
+  assert.ok(result.missingSkills.includes("aws"));
+  assert.match(result.improvementTip, /Add skills: aws/i);
 });
 
 test("scoreJobMatch rejects unrelated roles and junior-only roles", () => {

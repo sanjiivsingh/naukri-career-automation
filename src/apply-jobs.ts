@@ -575,6 +575,8 @@ export async function runAutoApply(
     job: JobListing;
     score: number;
     matchedSkills: string[];
+    missingSkills: string[];
+    improvementTip: string;
     reason: string;
   }> = [];
 
@@ -587,6 +589,7 @@ export async function runAutoApply(
       experienceYears: config.experienceYears,
       minMatchScore: config.minMatchScore,
       jobFreshnessDays: config.jobFreshnessDays,
+      preferredLocations: config.jobLocations,
     });
 
     if (!match.eligible) {
@@ -598,6 +601,8 @@ export async function runAutoApply(
       job,
       score: match.score,
       matchedSkills: match.matchedSkills,
+      missingSkills: match.missingSkills,
+      improvementTip: match.improvementTip,
       reason: match.reason,
     });
   }
@@ -614,7 +619,7 @@ export async function runAutoApply(
       break;
     }
 
-    const { job, score, matchedSkills } = candidate;
+    const { job, score, matchedSkills, missingSkills, improvementTip } = candidate;
     log(
       `Inspecting [${score}/100] "${job.title}" @ ${job.company} (${job.location || "N/A"}) — skills: ${matchedSkills.join(", ")}`,
     );
@@ -640,6 +645,8 @@ export async function runAutoApply(
           url: job.url,
           score,
           matchedSkills,
+          missingSkills,
+          improvementTip,
           status: outcome.status,
           reason: outcome.reason,
           unansweredQuestion: outcome.unansweredQuestion,

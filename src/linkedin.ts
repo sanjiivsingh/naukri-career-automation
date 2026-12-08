@@ -376,6 +376,7 @@ export async function runLinkedInAutomation(
           experienceYears: config.experienceYears,
           minMatchScore: config.minMatchScore,
           jobFreshnessDays: config.jobFreshnessDays,
+          preferredLocations: config.jobLocations,
         }),
       }))
       .filter((item) => item.match.eligible)
@@ -404,6 +405,8 @@ export async function runLinkedInAutomation(
           url: job.url,
           score: match.score,
           matchedSkills: match.matchedSkills,
+          missingSkills: match.missingSkills,
+          improvementTip: match.improvementTip,
           status: outcome.status,
           reason: outcome.reason,
           timestamp: new Date().toISOString(),

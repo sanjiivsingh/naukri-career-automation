@@ -1,4 +1,4 @@
-import type { ResumeProfile } from "./resume-parser.js";
+import { KNOWN_SKILLS, type ResumeProfile } from "./resume-parser.js";
 
 export interface JobListing {
   jobId: string;
@@ -15,6 +15,8 @@ export interface JobMatchResult {
   eligible: boolean;
   score: number;
   matchedSkills: string[];
+  missingSkills: string[];
+  improvementTip: string;
   reason: string;
 }
 
@@ -65,10 +67,31 @@ function parseExperienceRange(text: string): { min: number; max: number } | null
   return { min, max };
 }
 
+function extractJobSkills(text: string): string[] {
+  const normalized = text.toLowerCase();
+  return KNOWN_SKILLS.filter((skill) => {
+    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+    return regex.test(normalized);
+  });
+}
+
+/**
+ * Recruiter / ATS 4-pillar weighted scoring (0-100):
+ *  1. Skills Overlap      (45 pts): % of job's required skills found in resume
+ *  2. Role / Title Fit    (25 pts): Core role title alignment
+ *  3. Experience Fit      (20 pts): Candidate years within job's min-max band
+ *  4. Location Fit        (10 pts): Preferred location / Remote / Hybrid match
+ */
 export function scoreJobMatch(
   job: JobListing,
   profile: ResumeProfile,
-  options: { experienceYears: number; minMatchScore: number; jobFreshnessDays?: number },
+  options: {
+    experienceYears: number;
+    minMatchScore: number;
+    jobFreshnessDays?: number;
+    preferredLocations?: string[];
+  },
 ): JobMatchResult {
   const maxDays = options.jobFreshnessDays ?? 15;
   const postedDays = parsePostedDays(job.postedAgeText ?? job.snippet);
@@ -77,14 +100,19 @@ export function scoreJobMatch(
       eligible: false,
       score: 0,
       matchedSkills: [],
+      missingSkills: [],
+      improvementTip: "Skipped (older than freshness window)",
       reason: `Posted ${postedDays} days ago (exceeds ${maxDays}-day limit)`,
     };
   }
+
   if (EXCLUDED_TITLE_PATTERN.test(job.title)) {
     return {
       eligible: false,
       score: 0,
       matchedSkills: [],
+      missingSkills: [],
+      improvementTip: "Excluded non-target role",
       reason: "Excluded non-matching role title",
     };
   }
@@ -96,6 +124,8 @@ export function scoreJobMatch(
         eligible: false,
         score: 0,
         matchedSkills: [],
+        missingSkills: [],
+        improvementTip: "Too junior for profile",
         reason: `Experience range too junior (${job.experienceText})`,
       };
     }
@@ -104,39 +134,87 @@ export function scoreJobMatch(
         eligible: false,
         score: 0,
         matchedSkills: [],
+        missingSkills: [],
+        improvementTip: "Experience requirement exceeds profile",
         reason: `Experience requirement too high (${job.experienceText})`,
       };
     }
   }
 
   const haystack = `${job.title} ${job.snippet}`.toLowerCase();
-  const matchedSkills = profile.skills.filter((skill) => {
-    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
-    return regex.test(haystack);
-  });
+  const jobSkills = extractJobSkills(haystack);
+  const resumeSkillSet = new Set(profile.skills.map((s) => s.toLowerCase()));
 
-  let score = 0;
+  const matchedSkills = jobSkills.filter((s) => resumeSkillSet.has(s));
+  const missingSkills = jobSkills.filter((s) => !resumeSkillSet.has(s));
 
-  // Title relevance (up to 40 points)
-  if (CORE_ROLE_PATTERN.test(job.title)) {
-    score += 35;
-  } else if (profile.roleTerms.some((term) => job.title.toLowerCase().includes(term))) {
-    score += 30;
-  } else if (/\b(cloud|security|linux|automation|infra)\b/i.test(job.title)) {
-    score += 15;
+  // 1. Skills Overlap (45 pts)
+  let skillsScore = 0;
+  if (jobSkills.length > 0) {
+    skillsScore = Math.round((matchedSkills.length / jobSkills.length) * 45);
+  } else {
+    skillsScore = 10; // Neutral baseline when listing has no extracted skill tags
   }
 
-  // Skill overlap against resume (up to 65 points)
-  score += Math.min(65, matchedSkills.length * 10);
-  score = Math.min(100, score);
+  // 2. Role / Title Fit (25 pts)
+  let titleScore = 0;
+  if (CORE_ROLE_PATTERN.test(job.title)) {
+    titleScore = 25;
+  } else if (profile.roleTerms.some((term) => job.title.toLowerCase().includes(term))) {
+    titleScore = 22;
+  } else if (/\b(cloud|security|linux|automation|infra)\b/i.test(job.title)) {
+    titleScore = 12;
+  }
+
+  // 3. Experience Fit (20 pts)
+  let expScore = 12; // Neutral if not listed
+  if (expRange) {
+    if (options.experienceYears >= expRange.min && options.experienceYears <= expRange.max) {
+      expScore = 20;
+    } else if (
+      options.experienceYears >= expRange.min - 1 &&
+      options.experienceYears <= expRange.max + 1
+    ) {
+      expScore = 14;
+    } else {
+      expScore = 6;
+    }
+  }
+
+  // 4. Location Fit (10 pts)
+  let locationScore = 5;
+  const locLower = job.location.toLowerCase();
+  const prefLocs = (options.preferredLocations ?? []).map((l) => l.toLowerCase());
+  if (
+    /remote|hybrid|anywhere/i.test(locLower) ||
+    prefLocs.some((pref) => locLower.includes(pref))
+  ) {
+    locationScore = 10;
+  }
+
+  const score = Math.min(100, skillsScore + titleScore + expScore + locationScore);
+
+  const tips: string[] = [];
+  if (missingSkills.length > 0) {
+    tips.push(`Add skills: ${missingSkills.slice(0, 4).join(", ")}`);
+  }
+  if (titleScore < 25) {
+    tips.push("Align headline/summary with job title");
+  }
+  if (expScore < 20 && expRange) {
+    tips.push(`Highlight ${expRange.min}-${expRange.max} yrs relevant work`);
+  }
+  const improvementTip =
+    tips.length > 0 ? tips.join(" · ") : "Strong ATS match across skills, role & experience";
 
   if (score < options.minMatchScore) {
     return {
       eligible: false,
       score,
       matchedSkills,
-      reason: `Score ${score} below threshold ${options.minMatchScore}`,
+      missingSkills,
+      improvementTip,
+      reason: `ATS score ${score} below threshold ${options.minMatchScore}`,
     };
   }
 
@@ -144,6 +222,8 @@ export function scoreJobMatch(
     eligible: true,
     score,
     matchedSkills,
-    reason: `Matched ${matchedSkills.length} resume skills (score ${score})`,
+    missingSkills,
+    improvementTip,
+    reason: `ATS score ${score}/100 (skills ${skillsScore}/45, role ${titleScore}/25, exp ${expScore}/20, loc ${locationScore}/10)`,
   };
 }

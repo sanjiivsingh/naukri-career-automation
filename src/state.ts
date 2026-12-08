@@ -18,6 +18,8 @@ export interface AppliedJobRecord {
   url: string;
   score: number;
   matchedSkills: string[];
+  missingSkills?: string[];
+  improvementTip?: string;
   status: JobOutcomeStatus;
   reason: string;
   unansweredQuestion?: string;

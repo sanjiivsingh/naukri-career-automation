@@ -117,7 +117,7 @@ export function loadConfig(): AppConfig {
     ),
     jobFreshnessDays: parsePositiveInt(process.env.JOB_FRESHNESS_DAYS, 15),
     maxAppliesPerDay: parsePositiveInt(process.env.MAX_APPLIES_PER_DAY, 10),
-    minMatchScore: parseNonNegativeInt(process.env.MIN_MATCH_SCORE, 20),
+    minMatchScore: parseNonNegativeInt(process.env.MIN_MATCH_SCORE, 30),
     noticePeriodDays: parseNonNegativeInt(process.env.NOTICE_PERIOD_DAYS, 0),
     currentCtc: process.env.CURRENT_CTC?.trim() ?? "",
     expectedCtc: process.env.EXPECTED_CTC?.trim() ?? "",

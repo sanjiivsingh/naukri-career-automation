@@ -58,7 +58,8 @@ export async function sendRunReport(
           .map(
             (job, idx) =>
               `${idx + 1}. [${job.jobId.startsWith("li:") ? "LinkedIn" : "Naukri"}] ${job.title} @ ${job.company}\n` +
-              `   Location: ${job.location || "N/A"} | Match: ${job.score}/100 | Skills: ${job.matchedSkills.join(", ") || "N/A"}\n` +
+              `   Location: ${job.location || "N/A"} | ATS Score: ${job.score}/100 | Matched: ${job.matchedSkills.join(", ") || "N/A"}\n` +
+              `   Improve Score: ${job.improvementTip || (job.missingSkills?.length ? `Add skills: ${job.missingSkills.join(", ")}` : "Strong ATS match")}\n` +
               `   URL: ${job.url}`,
           )
           .join("\n");
@@ -142,8 +143,9 @@ export async function sendRunReport(
               <th align="left">Role</th>
               <th align="left">Company</th>
               <th align="left">Location</th>
-              <th align="left">Score</th>
+              <th align="left">ATS Score</th>
               <th align="left">Matched Skills</th>
+              <th align="left">How to Improve Score</th>
             </tr>
           </thead>
           <tbody>
@@ -156,7 +158,8 @@ export async function sendRunReport(
                     <td>${job.company}</td>
                     <td>${job.location || "N/A"}</td>
                     <td><strong>${job.score}/100</strong></td>
-                    <td>${job.matchedSkills.slice(0, 6).join(", ")}</td>
+                    <td>${job.matchedSkills.slice(0, 6).join(", ") || "—"}</td>
+                    <td style="color:#92400e;">${job.improvementTip || (job.missingSkills?.length ? `Add: ${job.missingSkills.slice(0, 4).join(", ")}` : "Strong ATS match")}</td>
                   </tr>`,
               )
               .join("")}

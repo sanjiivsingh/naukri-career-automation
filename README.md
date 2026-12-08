@@ -133,7 +133,7 @@ npm run resume-schedule
 | `HOLDING_OFFER` | `false` | Auto-answer offer-in-hand prompts |
 | `JOB_FRESHNESS_DAYS` | `15` | Only consider jobs posted within N days |
 | `MAX_APPLIES_PER_DAY` | `10` | Maximum Naukri applications per day |
-| `MIN_MATCH_SCORE` | `20` | Minimum resume-match score (0–100) |
+| `MIN_MATCH_SCORE` | `30` | Minimum ATS match score (0–100, recommended `> 25`) |
 | `LINKEDIN_LOCATION` | `India` | Location filter for LinkedIn job search |
 | `LINKEDIN_MAX_APPLIES_PER_DAY` | `5` | Maximum LinkedIn Easy Apply submissions per day |
 | `REPORT_EMAIL` | — | Email address for twice-daily reports |

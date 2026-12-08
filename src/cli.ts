@@ -129,6 +129,11 @@ async function runSetup(): Promise<void> {
       "HOLDING_OFFER",
       "false",
     );
+    const minMatchScore = await ask(
+      "Minimum ATS Match Score (0-100, recommended > 25)",
+      "MIN_MATCH_SCORE",
+      "30",
+    );
 
     const envLines = [
       `NAUKRI_USERNAME=${username}`,
@@ -154,7 +159,7 @@ async function runSetup(): Promise<void> {
       `HOLDING_OFFER=${holdingOffer}`,
       `JOB_FRESHNESS_DAYS=${existing.JOB_FRESHNESS_DAYS ?? "15"}`,
       `MAX_APPLIES_PER_DAY=${existing.MAX_APPLIES_PER_DAY ?? "10"}`,
-      `MIN_MATCH_SCORE=${existing.MIN_MATCH_SCORE ?? "20"}`,
+      `MIN_MATCH_SCORE=${minMatchScore}`,
       `LINKEDIN_LOCATION=${existing.LINKEDIN_LOCATION ?? "India"}`,
       `LINKEDIN_MAX_APPLIES_PER_DAY=${existing.LINKEDIN_MAX_APPLIES_PER_DAY ?? "5"}`,
       `REPORT_EMAIL=${reportEmail}`,
