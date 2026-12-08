@@ -200,12 +200,26 @@ async function tryFillNaukriScreening(
       } else {
         answered = true;
       }
-    } else if (/notice\s*period|how soon|join/i.test(questionText) && config.noticePeriodDays === 0) {
-      const immediateOpt = await firstVisible([
-        drawer.locator("label:has-text('Immediate'), button:has-text('Immediate')"),
-      ]);
-      if (immediateOpt) {
-        await immediateOpt.click().catch(() => {});
+    } else if (/notice\s*period|how soon|join/i.test(questionText)) {
+      const targetRegex =
+        config.noticePeriodDays === 0
+          ? /available\s*now|immediate/i
+          : config.noticePeriodDays <= 7
+            ? /1\s*week|7\s*days|available\s*now|immediate/i
+            : config.noticePeriodDays <= 15
+              ? /2\s*weeks|15\s*days/i
+              : config.noticePeriodDays <= 30
+                ? /1\s*month|30\s*days/i
+                : config.noticePeriodDays <= 60
+                  ? /2\s*months|60\s*days/i
+                  : /3\s*months|90\s*days/i;
+
+      const opt = drawer
+        .locator("label, button, span")
+        .filter({ hasText: targetRegex })
+        .first();
+      if (await opt.isVisible().catch(() => false)) {
+        await opt.click().catch(() => {});
         answered = true;
       }
     } else if (/willing to relocate|relocate|living in/i.test(questionText)) {
