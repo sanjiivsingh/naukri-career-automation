@@ -1,0 +1,138 @@
+# Naukri & LinkedIn Career Automation
+
+Cross-platform (**macOS, Windows, Linux**) automation that refreshes your Naukri resume daily, parses your skills from your PDF resume, applies to matching jobs **twice a day** (`09:00` & `21:00`) on **Naukri** and **LinkedIn**, and emails you a summary report—all in a minimized browser window that never steals focus.
+
+> See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for architecture details, scoring logic, and safety guards.
+
+---
+
+## Step-by-Step Setup Guide
+
+### Step 1: Prerequisites
+Install **Node.js 22+** (which includes `npm`) and **Git**:
+- **macOS**: `brew install node git` (or download from [nodejs.org](https://nodejs.org))
+- **Windows**: Install Node.js LTS from [nodejs.org](https://nodejs.org) and Git from [git-scm.com](https://git-scm.com)
+
+### Step 2: Clone & Install Dependencies
+```bash
+git clone https://github.com/sanjiivsingh/naukri-career-automation.git
+cd naukri-career-automation
+npm install
+```
+
+### Step 3: Add Your Resume PDF
+1. Place **one** `.pdf` file (your resume, under `300 KiB`) inside the `resume/` folder.
+   - `resume/*.pdf` is gitignored, so your resume stays private on your machine.
+   - Anytime you update your resume in the future, just replace the PDF in `resume/`—the tool automatically detects the new file, updates its date suffix, re-parses your skills, and uploads it.
+
+### Step 4: Run the Interactive Setup Wizard
+```bash
+npm run setup
+```
+The wizard will ask you for:
+1. **Naukri Email / Username & Password** (saved locally in `.env` with `0600` permissions; never committed).
+2. **Report Email & Resend API Key** *(optional, recommended)*:
+   - Create a free account at [resend.com](https://resend.com) and generate an API key (`re_...`).
+   - No Gmail 2FA or App Password required! (If you prefer SMTP instead, leave the Resend key blank and enter your SMTP details.)
+3. **Job Keywords, Locations, & Years of Experience** (press Enter to accept defaults).
+4. **Playwright Chromium** installation (confirm `Y`).
+5. **Automatic OS Schedule**: Registers a twice-daily background job (`09:00` and `21:00`) for your OS:
+   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.naukri-career-automation.plist`)
+   - **Windows**: Task Scheduler (`NaukriCareerAutomation-AM` & `NaukriCareerAutomation-PM`)
+   - **Linux**: User `crontab`
+
+### Step 5: One-Time LinkedIn Login (Optional)
+If you also want LinkedIn resume sync and Easy Apply:
+```bash
+npm run linkedin:login
+```
+Sign in to LinkedIn in the browser window that opens (complete any 2FA), then **close that browser window**. Your session is saved locally and reused automatically on future runs.
+
+### Step 6: Test Safely with Dry-Run
+```bash
+npm run dry-run
+```
+This logs in, validates/parses your resume, and scores matching jobs **without clicking final Submit/Apply**.
+
+### Step 7: Check Status Anytime
+```bash
+npm run status
+```
+
+---
+
+## How to Stop When You Get a Job
+
+### Option 1: One-command full stop (macOS, Windows, Linux)
+```bash
+npm run stop
+```
+Creates a `PAUSED` flag and unloads/removes the twice-daily OS background schedule.
+
+To turn it back on later:
+```bash
+npm run resume-schedule
+```
+
+### Option 2: `.env` toggles
+- Stop everything immediately: `AUTOMATION_ENABLED=false`
+- Stop only Naukri job applications (keep resume refresh): `AUTO_APPLY_ENABLED=false`
+- Stop only LinkedIn: `LINKEDIN_ENABLED=false`
+
+---
+
+## What the Application Does Automatically
+1. **Daily Resume Refresh (Naukri)**: Date-stamps your single `.pdf` in `resume/` and uploads it to Naukri once per day.
+2. **Resume-Driven Matching**: Extracts skills from your PDF and scores jobs (`0–100`), filtering strictly to jobs posted within the last **7 days** (`JOB_FRESHNESS_DAYS=7`), including DevOps, DevSecOps, Cloud, Platform, Freelance, and Contract roles.
+3. **Smart Screening Box Auto-Fill**: Automatically fills relevant **years of experience** (`EXPERIENCE_YEARS`), **notice period** (`NOTICE_PERIOD_DAYS`), and matching skill Yes/No prompts; skips external company-site redirects and unknown custom questionnaires safely.
+4. **Minimized Browser + Auto-Geolocation**: Runs Chromium minimized (`BROWSER_MINIMIZED=true`) so it does not steal focus, and automatically grants browser location permissions.
+5. **Twice-Daily Email Summary**: Emails your `REPORT_EMAIL` after each AM/PM run with the number of jobs applied today and links to each job.
+
+---
+
+## Commands Reference
+
+| Command | Purpose |
+| :--- | :--- |
+| `npm run setup` | Interactive cross-platform setup wizard |
+| `npm run linkedin:login` | One-time LinkedIn sign-in (2FA supported) |
+| `npm run dry-run` | Safe test run without submitting applications |
+| `npm start` | Run one cycle manually |
+| `npm run status` | Check Active/Paused state, OS schedule, and applied counts |
+| `npm run stop` | Pause automation and remove OS schedule |
+| `npm run resume-schedule` | Re-enable twice-daily OS schedule |
+| `npm run typecheck` | Run TypeScript type checking |
+| `npm test` | Run unit tests |
+
+---
+
+## Configuration (`.env`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `NAUKRI_USERNAME` | — | Naukri login email/username |
+| `NAUKRI_PASSWORD` | — | Naukri password |
+| `AUTOMATION_ENABLED` | `true` | Master kill switch (`false` exits immediately) |
+| `RESUME_UPDATE_ENABLED` | `true` | Enable/disable daily resume upload |
+| `AUTO_APPLY_ENABLED` | `true` | Enable/disable Naukri job applications |
+| `LINKEDIN_ENABLED` | `true` | Enable/disable LinkedIn resume sync and Easy Apply |
+| `DRY_RUN` | `false` | If `true`, searches and scores without submitting |
+| `HEADLESS` | `false` | Run Chromium visibly (`false`) or headless (`true`) |
+| `BROWSER_MINIMIZED` | `true` | Minimize Chromium so it does not steal focus |
+| `MAX_RESUME_KB` | `300` | Maximum allowed PDF size in KiB |
+| `JOB_KEYWORDS` | `DevSecOps,DevOps,Cloud Engineer,Azure DevOps,Platform Engineer,Freelance DevOps,Contract DevOps` | Comma-separated search queries |
+| `JOB_LOCATIONS` | `Bengaluru,Pune,Hyderabad,Delhi NCR,Remote` | Preferred locations |
+| `EXPERIENCE_YEARS` | `5` | Years of experience for search and screening forms |
+| `NOTICE_PERIOD_DAYS` | `30` | Notice period (days) for screening forms |
+| `JOB_FRESHNESS_DAYS` | `7` | Only consider jobs posted within N days |
+| `MAX_APPLIES_PER_DAY` | `10` | Maximum Naukri applications per day |
+| `MIN_MATCH_SCORE` | `20` | Minimum resume-match score (0–100) |
+| `LINKEDIN_LOCATION` | `India` | Location filter for LinkedIn job search |
+| `LINKEDIN_MAX_APPLIES_PER_DAY` | `5` | Maximum LinkedIn Easy Apply submissions per day |
+| `REPORT_EMAIL` | — | Email address for twice-daily reports |
+| `RESEND_API_KEY` | — | Resend API key (recommended; no Gmail App Password needed) |
+| `RESEND_FROM` | `Career Automation <onboarding@resend.dev>` | Sender address for Resend |
+| `SMTP_HOST` | `smtp.gmail.com` | Optional SMTP fallback host |
+| `SMTP_PORT` | `465` | Optional SMTP fallback port |
+| `SMTP_USER` | `REPORT_EMAIL` | Optional SMTP fallback username |
+| `SMTP_PASS` | — | Optional SMTP / Gmail App Password |

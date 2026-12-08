@@ -1,0 +1,150 @@
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+export type JobOutcomeStatus =
+  | "applied"
+  | "dry_run_match"
+  | "skipped_external"
+  | "skipped_questionnaire"
+  | "skipped_low_match"
+  | "already_applied"
+  | "failed";
+
+export interface AppliedJobRecord {
+  jobId: string;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  score: number;
+  matchedSkills: string[];
+  status: JobOutcomeStatus;
+  reason: string;
+  timestamp: string;
+  date: string;
+}
+
+interface AppliedJobsStore {
+  jobs: Record<string, AppliedJobRecord>;
+}
+
+export function getLocalDateString(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export async function ensureStateDir(stateDir: string): Promise<void> {
+  await mkdir(stateDir, { recursive: true });
+}
+
+export async function isAutomationPaused(stateDir: string): Promise<boolean> {
+  try {
+    await access(path.join(stateDir, "PAUSED"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function hasDailyMarker(
+  stateDir: string,
+  kind: "resume" | "apply" | "linkedin",
+  date = getLocalDateString(),
+): Promise<boolean> {
+  try {
+    await access(path.join(stateDir, `${kind}-${date}.success`));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function writeDailyMarker(
+  stateDir: string,
+  kind: "resume" | "apply" | "linkedin",
+  date = getLocalDateString(),
+): Promise<void> {
+  await ensureStateDir(stateDir);
+  await writeFile(
+    path.join(stateDir, `${kind}-${date}.success`),
+    `${new Date().toISOString()}\n`,
+    "utf8",
+  );
+}
+
+export async function loadAppliedJobs(stateDir: string): Promise<AppliedJobsStore> {
+  const filePath = path.join(stateDir, "applied-jobs.json");
+  try {
+    const raw = await readFile(filePath, "utf8");
+    const parsed = JSON.parse(raw) as AppliedJobsStore;
+    return parsed && typeof parsed.jobs === "object" ? parsed : { jobs: {} };
+  } catch {
+    return { jobs: {} };
+  }
+}
+
+export async function saveAppliedJob(
+  stateDir: string,
+  record: AppliedJobRecord,
+): Promise<void> {
+  await ensureStateDir(stateDir);
+  const store = await loadAppliedJobs(stateDir);
+  store.jobs[record.jobId] = record;
+  const filePath = path.join(stateDir, "applied-jobs.json");
+  await writeFile(filePath, JSON.stringify(store, null, 2), { mode: 0o600 });
+}
+
+export type RunSlot = "am" | "pm";
+
+export function getRunSlot(date = new Date()): RunSlot {
+  return date.getHours() < 15 ? "am" : "pm";
+}
+
+export async function hasSlotMarker(
+  stateDir: string,
+  kind: "apply" | "linkedin",
+  date = getLocalDateString(),
+  slot = getRunSlot(),
+): Promise<boolean> {
+  try {
+    await access(path.join(stateDir, `${kind}-${date}-${slot}.success`));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function writeSlotMarker(
+  stateDir: string,
+  kind: "apply" | "linkedin",
+  date = getLocalDateString(),
+  slot = getRunSlot(),
+): Promise<void> {
+  await ensureStateDir(stateDir);
+  await writeFile(
+    path.join(stateDir, `${kind}-${date}-${slot}.success`),
+    `${new Date().toISOString()}\n`,
+    "utf8",
+  );
+}
+
+export async function getAppliedJobsForDate(
+  stateDir: string,
+  date = getLocalDateString(),
+): Promise<AppliedJobRecord[]> {
+  const store = await loadAppliedJobs(stateDir);
+  return Object.values(store.jobs).filter(
+    (job) => job.date === date && job.status === "applied",
+  );
+}
+
+export function countAppliedToday(
+  store: AppliedJobsStore,
+  date = getLocalDateString(),
+): number {
+  return Object.values(store.jobs).filter(
+    (job) => job.date === date && job.status === "applied",
+  ).length;
+}

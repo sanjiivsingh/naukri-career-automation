@@ -1,0 +1,224 @@
+import { execFileSync } from "node:child_process";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import readline from "node:readline/promises";
+import { stdin as input, stdout as output } from "node:process";
+import { loadConfig } from "./config.js";
+import {
+  disableSchedule,
+  enableSchedule,
+  isScheduleActive,
+  removePauseFlag,
+} from "./scheduler.js";
+import {
+  countAppliedToday,
+  ensureStateDir,
+  getLocalDateString,
+  hasDailyMarker,
+  hasSlotMarker,
+  isAutomationPaused,
+  loadAppliedJobs,
+} from "./state.js";
+
+function parseEnvFile(content: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eqIndex = trimmed.indexOf("=");
+    if (eqIndex <= 0) continue;
+    const key = trimmed.slice(0, eqIndex).trim();
+    const val = trimmed.slice(eqIndex + 1).trim();
+    result[key] = val;
+  }
+  return result;
+}
+
+async function runSetup(): Promise<void> {
+  const projectDir = process.cwd();
+  const envPath = path.join(projectDir, ".env");
+  const existingRaw = await readFile(envPath, "utf8").catch(() => "");
+  const existing = parseEnvFile(existingRaw);
+
+  const rl = readline.createInterface({ input, output });
+  console.log("\n=== Naukri & LinkedIn Career Automation Setup ===\n");
+  console.log("Press Enter to keep the [current/default] value shown in brackets.\n");
+
+  try {
+    const ask = async (label: string, key: string, fallback = "", mask = false): Promise<string> => {
+      const current = existing[key] ?? fallback;
+      const hint = mask && current ? "********" : current;
+      const promptText = hint ? `${label} [${hint}]: ` : `${label}: `;
+      const answer = (await rl.question(promptText)).trim();
+      return answer || current;
+    };
+
+    const username = await ask("Naukri Email / Username", "NAUKRI_USERNAME");
+    const password = await ask("Naukri Password", "NAUKRI_PASSWORD", "", true);
+    const reportEmail = await ask("Report Email (for twice-daily summary)", "REPORT_EMAIL");
+    const resendApiKey = reportEmail
+      ? await ask(
+          "Resend API Key (recommended, free at resend.com — leave blank to use SMTP)",
+          "RESEND_API_KEY",
+          "",
+          true,
+        )
+      : "";
+    const smtpPass =
+      reportEmail && !resendApiKey
+        ? await ask(
+            "SMTP / Gmail App Password (leave blank to skip email reports)",
+            "SMTP_PASS",
+            "",
+            true,
+          )
+        : existing.SMTP_PASS ?? "";
+    const smtpHost =
+      reportEmail && !resendApiKey
+        ? await ask("SMTP Host", "SMTP_HOST", "smtp.gmail.com")
+        : existing.SMTP_HOST ?? "smtp.gmail.com";
+    const smtpPort =
+      reportEmail && !resendApiKey
+        ? await ask("SMTP Port", "SMTP_PORT", "465")
+        : existing.SMTP_PORT ?? "465";
+    const keywords = await ask(
+      "Job Keywords (comma-separated)",
+      "JOB_KEYWORDS",
+      "DevSecOps,DevOps,Cloud Engineer,Azure DevOps,Platform Engineer,Freelance DevOps,Contract DevOps",
+    );
+    const locations = await ask(
+      "Preferred Locations (comma-separated)",
+      "JOB_LOCATIONS",
+      "Gurugram,Delhi NCR,Noida,Remote,Bengaluru",
+    );
+    const experience = await ask("Years of Experience", "EXPERIENCE_YEARS", "5");
+
+    const envLines = [
+      `NAUKRI_USERNAME=${username}`,
+      `NAUKRI_PASSWORD=${password}`,
+      `AUTOMATION_ENABLED=${existing.AUTOMATION_ENABLED ?? "true"}`,
+      `RESUME_UPDATE_ENABLED=${existing.RESUME_UPDATE_ENABLED ?? "true"}`,
+      `AUTO_APPLY_ENABLED=${existing.AUTO_APPLY_ENABLED ?? "true"}`,
+      `LINKEDIN_ENABLED=${existing.LINKEDIN_ENABLED ?? "true"}`,
+      `DRY_RUN=${existing.DRY_RUN ?? "false"}`,
+      `HEADLESS=${existing.HEADLESS ?? "false"}`,
+      `BROWSER_MINIMIZED=${existing.BROWSER_MINIMIZED ?? "true"}`,
+      `MAX_RESUME_KB=${existing.MAX_RESUME_KB ?? "300"}`,
+      `JOB_KEYWORDS=${keywords}`,
+      `JOB_LOCATIONS=${locations}`,
+      `EXPERIENCE_YEARS=${experience}`,
+      `JOB_FRESHNESS_DAYS=${existing.JOB_FRESHNESS_DAYS ?? "7"}`,
+      `MAX_APPLIES_PER_DAY=${existing.MAX_APPLIES_PER_DAY ?? "10"}`,
+      `MIN_MATCH_SCORE=${existing.MIN_MATCH_SCORE ?? "20"}`,
+      `LINKEDIN_LOCATION=${existing.LINKEDIN_LOCATION ?? "India"}`,
+      `LINKEDIN_MAX_APPLIES_PER_DAY=${existing.LINKEDIN_MAX_APPLIES_PER_DAY ?? "5"}`,
+      `REPORT_EMAIL=${reportEmail}`,
+      `RESEND_API_KEY=${resendApiKey}`,
+      `RESEND_FROM=${existing.RESEND_FROM ?? "Career Automation <onboarding@resend.dev>"}`,
+      `SMTP_HOST=${smtpHost}`,
+      `SMTP_PORT=${smtpPort}`,
+      `SMTP_USER=${existing.SMTP_USER || reportEmail}`,
+      `SMTP_PASS=${smtpPass}`,
+    ];
+
+    await writeFile(envPath, `${envLines.join("\n")}\n`, { mode: 0o600 });
+    console.log(`\nSaved configuration to ${envPath}`);
+
+    const installChromium = (
+      await rl.question("Install/verify Playwright Chromium browser now? [Y/n]: ")
+    ).trim();
+    if (!installChromium || /^y/i.test(installChromium)) {
+      console.log("Installing Playwright Chromium...");
+      execFileSync(
+        process.platform === "win32" ? "npx.cmd" : "npx",
+        ["playwright", "install", "chromium"],
+        { stdio: "inherit" },
+      );
+    }
+
+    const config = loadConfig();
+    await ensureStateDir(config.stateDir);
+    await removePauseFlag(config.stateDir);
+    const schedMsg = await enableSchedule(projectDir, config.stateDir);
+    console.log(`\n${schedMsg}`);
+
+    console.log("\nNext steps:");
+    console.log("1. Put your single resume PDF inside the 'resume/' folder.");
+    console.log("2. (Optional, one-time) Run 'npm run linkedin:login' to save your LinkedIn session.");
+    console.log("3. Run 'npm run dry-run' to test without submitting, or 'npm run status' anytime.\n");
+  } finally {
+    rl.close();
+  }
+}
+
+async function runStop(): Promise<void> {
+  const config = loadConfig();
+  await ensureStateDir(config.stateDir);
+  await writeFile(
+    path.join(config.stateDir, "PAUSED"),
+    `Stopped at ${new Date().toISOString()}\n`,
+    "utf8",
+  );
+  const msg = await disableSchedule();
+  console.log("Career automation STOPPED.");
+  console.log(`- Pause flag created in ${config.stateDir}`);
+  console.log(`- ${msg}`);
+  console.log("Run 'npm run resume-schedule' anytime to re-enable.");
+}
+
+async function runResumeSchedule(): Promise<void> {
+  const config = loadConfig();
+  await ensureStateDir(config.stateDir);
+  await removePauseFlag(config.stateDir);
+  const msg = await enableSchedule(process.cwd(), config.stateDir);
+  console.log("Career automation ENABLED.");
+  console.log(`- ${msg}`);
+  console.log("Check status anytime with: npm run status");
+}
+
+async function runStatus(): Promise<void> {
+  const config = loadConfig();
+  const today = getLocalDateString();
+  const paused = await isAutomationPaused(config.stateDir);
+  const scheduled = isScheduleActive();
+  const resumeDone = await hasDailyMarker(config.stateDir, "resume", today);
+  const applyAm = await hasSlotMarker(config.stateDir, "apply", today, "am");
+  const applyPm = await hasSlotMarker(config.stateDir, "apply", today, "pm");
+  const liAm = await hasSlotMarker(config.stateDir, "linkedin", today, "am");
+  const liPm = await hasSlotMarker(config.stateDir, "linkedin", today, "pm");
+
+  const store = await loadAppliedJobs(config.stateDir);
+  const allJobs = Object.values(store.jobs);
+  const appliedToday = countAppliedToday(store, today);
+  const appliedTotal = allJobs.filter((j) => j.status === "applied").length;
+
+  const pdfs = (await readdir(config.resumeDir).catch(() => [])).filter((f) =>
+    /\.pdf$/i.test(f),
+  );
+
+  console.log(`=== Career Automation Status (${today} | ${process.platform}) ===`);
+  console.log(`State          : ${paused ? "PAUSED" : "ACTIVE"}`);
+  console.log(`Scheduler      : ${scheduled ? "ACTIVE (09:00 & 21:00)" : "NOT SCHEDULED"}`);
+  console.log(`Resume Today   : ${resumeDone ? "DONE" : "PENDING"}`);
+  console.log(`Naukri Slots   : AM=${applyAm ? "DONE" : "PENDING"} | PM=${applyPm ? "DONE" : "PENDING"}`);
+  console.log(`LinkedIn Slots : AM=${liAm ? "DONE" : "PENDING"} | PM=${liPm ? "DONE" : "PENDING"}`);
+  console.log(`Resume PDF     : ${pdfs[0] ?? "NONE FOUND in resume/"}`);
+  console.log(`Report Email   : ${config.reportEmail || "Not configured"}`);
+  console.log(`Applied Today  : ${appliedToday}`);
+  console.log(`Applied Total  : ${appliedTotal} (tracked records: ${allJobs.length})`);
+}
+
+async function main(): Promise<void> {
+  const command = process.argv[2];
+  if (command === "setup") return runSetup();
+  if (command === "stop") return runStop();
+  if (command === "resume") return runResumeSchedule();
+  if (command === "status") return runStatus();
+  console.error("Usage: tsx src/cli.ts <setup|stop|resume|status>");
+  process.exitCode = 1;
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
+});

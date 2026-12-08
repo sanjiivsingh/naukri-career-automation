@@ -1,0 +1,116 @@
+import "dotenv/config";
+import os from "node:os";
+import path from "node:path";
+
+export interface AppConfig {
+  username: string;
+  password: string;
+  automationEnabled: boolean;
+  resumeUpdateEnabled: boolean;
+  autoApplyEnabled: boolean;
+  linkedinEnabled: boolean;
+  linkedinLocation: string;
+  linkedinMaxAppliesPerDay: number;
+  dryRun: boolean;
+  headless: boolean;
+  minimized: boolean;
+  maxResumeKb: number;
+  jobKeywords: string[];
+  jobLocations: string[];
+  experienceYears: number;
+  jobFreshnessDays: number;
+  maxAppliesPerDay: number;
+  minMatchScore: number;
+  noticePeriodDays: number;
+  resumeDir: string;
+  artifactsDir: string;
+  stateDir: string;
+  reportEmail: string;
+  resendApiKey: string;
+  resendFrom: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPass: string;
+}
+
+function parseBool(value: string | undefined, defaultValue: boolean): boolean {
+  if (value === undefined || value.trim() === "") return defaultValue;
+  return !/^(false|0|no|off)$/i.test(value.trim());
+}
+
+function parsePositiveInt(value: string | undefined, defaultValue: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : defaultValue;
+}
+
+function parseCsv(value: string | undefined, fallback: string[]): string[] {
+  if (!value || !value.trim()) return fallback;
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function getDefaultStateDir(): string {
+  if (process.platform === "win32") {
+    const base =
+      process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    return path.join(base, "naukri-career-automation");
+  }
+  return path.join(os.homedir(), ".local", "state", "naukri-career-automation");
+}
+
+export function loadConfig(): AppConfig {
+  const reportEmail = process.env.REPORT_EMAIL?.trim() ?? "";
+  return {
+    username: process.env.NAUKRI_USERNAME?.trim() ?? "",
+    password: process.env.NAUKRI_PASSWORD ?? "",
+    automationEnabled: parseBool(process.env.AUTOMATION_ENABLED, true),
+    resumeUpdateEnabled: parseBool(process.env.RESUME_UPDATE_ENABLED, true),
+    autoApplyEnabled: parseBool(process.env.AUTO_APPLY_ENABLED, true),
+    linkedinEnabled: parseBool(process.env.LINKEDIN_ENABLED, true),
+    linkedinLocation: process.env.LINKEDIN_LOCATION?.trim() || "India",
+    linkedinMaxAppliesPerDay: parsePositiveInt(
+      process.env.LINKEDIN_MAX_APPLIES_PER_DAY,
+      5,
+    ),
+    dryRun: parseBool(process.env.DRY_RUN, false),
+    headless: parseBool(process.env.HEADLESS, true),
+    minimized: parseBool(process.env.BROWSER_MINIMIZED, true),
+    maxResumeKb: parsePositiveInt(process.env.MAX_RESUME_KB, 300),
+    jobKeywords: parseCsv(process.env.JOB_KEYWORDS, [
+      "DevSecOps",
+      "DevOps",
+      "Cloud Engineer",
+      "Azure DevOps",
+      "Platform Engineer",
+      "Freelance DevOps",
+      "Contract DevOps",
+    ]),
+    jobLocations: parseCsv(process.env.JOB_LOCATIONS, [
+      "Gurugram",
+      "Delhi NCR",
+      "Noida",
+      "Remote",
+      "Bengaluru",
+    ]),
+    experienceYears: parsePositiveInt(process.env.EXPERIENCE_YEARS, 5),
+    jobFreshnessDays: parsePositiveInt(process.env.JOB_FRESHNESS_DAYS, 7),
+    maxAppliesPerDay: parsePositiveInt(process.env.MAX_APPLIES_PER_DAY, 10),
+    minMatchScore: parsePositiveInt(process.env.MIN_MATCH_SCORE, 20),
+    noticePeriodDays: parsePositiveInt(process.env.NOTICE_PERIOD_DAYS, 30),
+    resumeDir: path.resolve("resume"),
+    artifactsDir: path.resolve("artifacts"),
+    stateDir: getDefaultStateDir(),
+    reportEmail,
+    resendApiKey: process.env.RESEND_API_KEY?.trim() ?? "",
+    resendFrom:
+      process.env.RESEND_FROM?.trim() ||
+      "Career Automation <onboarding@resend.dev>",
+    smtpHost: process.env.SMTP_HOST?.trim() || "smtp.gmail.com",
+    smtpPort: parsePositiveInt(process.env.SMTP_PORT, 465),
+    smtpUser: process.env.SMTP_USER?.trim() || reportEmail,
+    smtpPass: process.env.SMTP_PASS ?? "",
+  };
+}

@@ -1,0 +1,420 @@
+import type { BrowserContext, Page } from "playwright";
+import { checkSecurityChallenge, firstVisible, humanDelay } from "./browser.js";
+import type { AppConfig } from "./config.js";
+import { scoreJobMatch, type JobListing } from "./job-matcher.js";
+import { log, logWarn } from "./logger.js";
+import type { ResumeProfile } from "./resume-parser.js";
+import {
+  countAppliedToday,
+  getLocalDateString,
+  loadAppliedJobs,
+  saveAppliedJob,
+  type JobOutcomeStatus,
+} from "./state.js";
+
+export interface ApplySummary {
+  searched: number;
+  eligible: number;
+  applied: number;
+  skippedExternal: number;
+  skippedQuestionnaire: number;
+  skippedLowMatch: number;
+  alreadyApplied: number;
+  failed: number;
+  dryRun: boolean;
+}
+
+function buildSearchUrl(keyword: string, config: AppConfig): string {
+  const slug = keyword
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  const params = new URLSearchParams({
+    k: keyword,
+    experience: String(config.experienceYears),
+    jobAge: String(config.jobFreshnessDays),
+  });
+
+  if (config.jobLocations.length > 0) {
+    params.set("l", config.jobLocations.join(", "));
+  }
+
+  return `https://www.naukri.com/${slug}-jobs?${params.toString()}`;
+}
+
+async function extractJobCards(page: Page): Promise<JobListing[]> {
+  return page.evaluate(() => {
+    const cards = Array.from(
+      document.querySelectorAll(
+        "div.srp-jobtuple-wrapper, article.jobTuple, [data-job-id]",
+      ),
+    );
+
+    const results: JobListing[] = [];
+    for (const card of cards) {
+      const titleLink = card.querySelector("a.title, h2 a") as HTMLAnchorElement | null;
+      const url = titleLink?.href?.trim() ?? "";
+      const title = titleLink?.textContent?.trim() ?? "";
+      if (!url || !title) continue;
+
+      const dataJobId = card.getAttribute("data-job-id")?.trim();
+      const urlMatch = url.match(/-(\d{6,})(?:\?|$)/);
+      const jobId = dataJobId || urlMatch?.[1] || url;
+
+      const company =
+        (card.querySelector("a.comp-name, .comp-name") as HTMLElement | null)
+          ?.textContent?.trim() ?? "Unknown Company";
+
+      const experienceText =
+        (card.querySelector(".expwdth, [class*='exp']") as HTMLElement | null)
+          ?.textContent?.trim() ?? "";
+
+      const location =
+        (card.querySelector(".locWdth, [class*='loc']") as HTMLElement | null)
+          ?.textContent?.trim() ?? "";
+
+      const postedAgeText =
+        (card.querySelector(".job-post-day, [class*='job-post-day']") as HTMLElement | null)
+          ?.textContent?.trim() ?? "";
+
+      const snippet = (card as HTMLElement).innerText?.replace(/\s+/g, " ").trim() ?? "";
+
+      results.push({
+        jobId,
+        title,
+        company,
+        experienceText,
+        location,
+        postedAgeText,
+        snippet,
+        url,
+      });
+    }
+    return results;
+  });
+}
+
+async function tryFillNaukriScreening(
+  jobPage: Page,
+  profile: ResumeProfile,
+  config: AppConfig,
+): Promise<boolean> {
+  for (let step = 0; step < 5; step++) {
+    const drawer = await firstVisible([
+      jobPage.locator(".chatbot_Drawer, [class*='chatbot']"),
+      jobPage.locator(".apply-questionnaire, [class*='questionnaire']"),
+      jobPage.locator("div[role='dialog']"),
+    ]);
+
+    if (!drawer) {
+      return true;
+    }
+
+    const drawerText = (await drawer.innerText().catch(() => "")).slice(0, 2000);
+    if (/successfully applied|application submitted|you have applied/i.test(drawerText)) {
+      return true;
+    }
+
+    const inputEl = await firstVisible([
+      drawer.locator("input[type='text']:not([disabled]), input[type='number']:not([disabled]), textarea:not([disabled])"),
+    ]);
+
+    if (inputEl) {
+      const currentVal = (await inputEl.inputValue().catch(() => "")).trim();
+      if (!currentVal) {
+        if (/experience|how many years|yrs|years of/i.test(drawerText)) {
+          await inputEl.fill(String(config.experienceYears));
+        } else if (/notice\s*period|how soon|join/i.test(drawerText)) {
+          await inputEl.fill(String(config.noticePeriodDays));
+        } else {
+          return false;
+        }
+      }
+    } else if (/do you have|are you|experience in|worked on/i.test(drawerText)) {
+      const hasMatchingSkill = profile.skills.some((s) =>
+        drawerText.toLowerCase().includes(s),
+      );
+      if (hasMatchingSkill) {
+        const yesOption = await firstVisible([
+          drawer.locator("label:has-text('Yes'), button:has-text('Yes')"),
+        ]);
+        if (yesOption) {
+          await yesOption.click().catch(() => {});
+        }
+      }
+    }
+
+    const submitOrNext = await firstVisible([
+      drawer.locator("button:has-text('Save'), button:has-text('Submit'), button:has-text('Next'), div.sendMsg, button.sendMsg"),
+    ]);
+    if (!submitOrNext) {
+      return false;
+    }
+
+    await submitOrNext.click().catch(() => {});
+    await jobPage.waitForTimeout(1500);
+
+    const bodyAfter = (
+      await jobPage.locator("body").innerText().catch(() => "")
+    ).slice(0, 8000);
+    if (/successfully applied|you have applied|application submitted/i.test(bodyAfter)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function processSingleJob(
+  context: BrowserContext,
+  job: JobListing,
+  profile: ResumeProfile,
+  config: AppConfig,
+): Promise<{ status: JobOutcomeStatus; reason: string }> {
+  const jobPage = await context.newPage();
+  jobPage.setDefaultTimeout(15000);
+
+  try {
+    await jobPage.goto(job.url, {
+      waitUntil: "domcontentloaded",
+      timeout: 45000,
+    });
+    await jobPage.waitForTimeout(1800);
+    await checkSecurityChallenge(jobPage);
+
+    const alreadyAppliedBtn = await firstVisible([
+      jobPage.locator("button:has-text('Applied')"),
+      jobPage.locator("span.already-applied, .applied-status"),
+    ]);
+    if (alreadyAppliedBtn) {
+      return { status: "already_applied", reason: "Already applied on Naukri" };
+    }
+
+    const externalBtn = await firstVisible([
+      jobPage.locator("button:has-text('Apply on company site')"),
+      jobPage.locator("a:has-text('Apply on company site')"),
+      jobPage.locator("button:has-text('Company site')"),
+    ]);
+    if (externalBtn) {
+      return {
+        status: "skipped_external",
+        reason: "External company site application",
+      };
+    }
+
+    const applyBtn = await firstVisible([
+      jobPage.locator("button#apply-button"),
+      jobPage.locator("button.apply-button"),
+      jobPage.getByRole("button", { name: /^Apply$/i }),
+    ]);
+
+    if (!applyBtn) {
+      return {
+        status: "failed",
+        reason: "Direct Apply button not found on job page",
+      };
+    }
+
+    if (config.dryRun) {
+      return {
+        status: "dry_run_match",
+        reason: "DRY_RUN enabled; Apply button verified without submitting",
+      };
+    }
+
+    await applyBtn.scrollIntoViewIfNeeded();
+    await applyBtn.click();
+    await jobPage.waitForTimeout(2500);
+    await checkSecurityChallenge(jobPage);
+
+    // Check for multi-step chatbot / questionnaire drawer and try auto-filling from resume
+    const questionnaire = await firstVisible([
+      jobPage.locator(".chatbot_Drawer, [class*='chatbot']"),
+      jobPage.locator(".apply-questionnaire, [class*='questionnaire']"),
+    ]);
+
+    if (questionnaire) {
+      const filled = await tryFillNaukriScreening(jobPage, profile, config);
+      if (!filled) {
+        return {
+          status: "skipped_questionnaire",
+          reason: "Requires custom screening answers not in resume",
+        };
+      }
+    }
+
+    const bodyText = (
+      await jobPage
+        .locator("body")
+        .innerText()
+        .catch(() => "")
+    ).slice(0, 8000);
+
+    const appliedIndicator = await firstVisible([
+      jobPage.locator("button:has-text('Applied')"),
+      jobPage.getByText(/successfully applied|you have applied|application submitted/i).first(),
+    ]);
+
+    if (
+      appliedIndicator ||
+      /successfully applied|you have applied|application submitted/i.test(bodyText)
+    ) {
+      return { status: "applied", reason: "Application submitted on Naukri" };
+    }
+
+    return {
+      status: "failed",
+      reason: "Clicked Apply but confirmation was not detected",
+    };
+  } finally {
+    await jobPage.close().catch(() => {});
+  }
+}
+
+export async function runAutoApply(
+  context: BrowserContext,
+  page: Page,
+  profile: ResumeProfile,
+  config: AppConfig,
+): Promise<ApplySummary> {
+  const today = getLocalDateString();
+  const store = await loadAppliedJobs(config.stateDir);
+  const alreadyAppliedToday = countAppliedToday(store, today);
+  const remainingCap = Math.max(0, config.maxAppliesPerDay - alreadyAppliedToday);
+
+  const summary: ApplySummary = {
+    searched: 0,
+    eligible: 0,
+    applied: 0,
+    skippedExternal: 0,
+    skippedQuestionnaire: 0,
+    skippedLowMatch: 0,
+    alreadyApplied: 0,
+    failed: 0,
+    dryRun: config.dryRun,
+  };
+
+  if (remainingCap === 0) {
+    log(`Daily application cap (${config.maxAppliesPerDay}) already reached for ${today}.`);
+    return summary;
+  }
+
+  log(
+    `Starting job search (${config.dryRun ? "DRY_RUN" : "LIVE"}) — remaining daily cap: ${remainingCap}, ` +
+      `detected resume skills: ${profile.skills.slice(0, 12).join(", ")}${profile.skills.length > 12 ? "..." : ""}`,
+  );
+
+  const discovered = new Map<string, JobListing>();
+
+  for (const keyword of config.jobKeywords) {
+    const searchUrl = buildSearchUrl(keyword, config);
+    log(`Searching: "${keyword}" -> ${searchUrl}`);
+
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.waitForTimeout(2500);
+    await checkSecurityChallenge(page);
+
+    const cards = await extractJobCards(page);
+    log(`Found ${cards.length} job cards for "${keyword}".`);
+
+    for (const card of cards) {
+      if (!discovered.has(card.jobId)) {
+        discovered.set(card.jobId, card);
+      }
+    }
+
+    await humanDelay(1000, 2000);
+  }
+
+  summary.searched = discovered.size;
+
+  const scoredCandidates: Array<{
+    job: JobListing;
+    score: number;
+    matchedSkills: string[];
+    reason: string;
+  }> = [];
+
+  for (const job of discovered.values()) {
+    if (store.jobs[job.jobId]) {
+      continue;
+    }
+
+    const match = scoreJobMatch(job, profile, {
+      experienceYears: config.experienceYears,
+      minMatchScore: config.minMatchScore,
+      jobFreshnessDays: config.jobFreshnessDays,
+    });
+
+    if (!match.eligible) {
+      summary.skippedLowMatch++;
+      continue;
+    }
+
+    scoredCandidates.push({
+      job,
+      score: match.score,
+      matchedSkills: match.matchedSkills,
+      reason: match.reason,
+    });
+  }
+
+  scoredCandidates.sort((a, b) => b.score - a.score);
+  summary.eligible = scoredCandidates.length;
+  log(`Eligible new jobs matching resume: ${scoredCandidates.length} (from ${discovered.size} unique).`);
+
+  let dryRunMatched = 0;
+
+  for (const candidate of scoredCandidates) {
+    if (summary.applied >= remainingCap || (config.dryRun && dryRunMatched >= remainingCap)) {
+      log(`Reached daily cap (${config.maxAppliesPerDay}). Stopping job applications.`);
+      break;
+    }
+
+    const { job, score, matchedSkills } = candidate;
+    log(
+      `Inspecting [${score}/100] "${job.title}" @ ${job.company} (${job.location || "N/A"}) — skills: ${matchedSkills.join(", ")}`,
+    );
+
+    try {
+      const outcome = await processSingleJob(context, job, profile, config);
+
+      if (outcome.status === "applied") summary.applied++;
+      else if (outcome.status === "dry_run_match") dryRunMatched++;
+      else if (outcome.status === "skipped_external") summary.skippedExternal++;
+      else if (outcome.status === "skipped_questionnaire") summary.skippedQuestionnaire++;
+      else if (outcome.status === "already_applied") summary.alreadyApplied++;
+      else if (outcome.status === "failed") summary.failed++;
+
+      log(`Outcome for "${job.title}": ${outcome.status} — ${outcome.reason}`);
+
+      if (!config.dryRun) {
+        await saveAppliedJob(config.stateDir, {
+          jobId: job.jobId,
+          title: job.title,
+          company: job.company,
+          location: job.location,
+          url: job.url,
+          score,
+          matchedSkills,
+          status: outcome.status,
+          reason: outcome.reason,
+          timestamp: new Date().toISOString(),
+          date: today,
+        });
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (/security or access challenge/i.test(msg)) {
+        throw error;
+      }
+      summary.failed++;
+      logWarn(`Failed on "${job.title}": ${msg}`);
+    }
+
+    await humanDelay(2000, 4000);
+  }
+
+  return summary;
+}

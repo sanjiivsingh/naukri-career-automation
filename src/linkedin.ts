@@ -1,0 +1,412 @@
+import crypto from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { chromium, type BrowserContext, type Page } from "playwright";
+import {
+  firstVisible,
+  humanDelay,
+  MINIMIZED_BROWSER_ARGS,
+  minimizeBrowserWindow,
+} from "./browser.js";
+import type { AppConfig } from "./config.js";
+import { scoreJobMatch, type JobListing } from "./job-matcher.js";
+import { log, logWarn } from "./logger.js";
+import type { ResumeProfile } from "./resume-parser.js";
+import type { ResolvedResume } from "./resume.js";
+import {
+  getLocalDateString,
+  loadAppliedJobs,
+  saveAppliedJob,
+  type JobOutcomeStatus,
+} from "./state.js";
+
+export function getLinkedInProfileDir(stateDir: string): string {
+  return path.join(stateDir, "linkedin-profile");
+}
+
+async function computeFileHash(filePath: string): Promise<string> {
+  const buf = await readFile(filePath);
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
+async function ensureLinkedInLoggedIn(page: Page): Promise<boolean> {
+  await page.goto("https://www.linkedin.com/feed/", {
+    waitUntil: "domcontentloaded",
+    timeout: 45000,
+  });
+  await page.waitForTimeout(2000);
+
+  const url = page.url();
+  if (/\/login|\/uas\/login|\/checkpoint|authwall/i.test(url)) {
+    logWarn(
+      "LinkedIn session is not authenticated or hit a checkpoint. " +
+        "Run 'npm run linkedin:login' manually once to sign in.",
+    );
+    return false;
+  }
+
+  return true;
+}
+
+async function syncLinkedInResume(
+  page: Page,
+  resume: ResolvedResume,
+  config: AppConfig,
+): Promise<void> {
+  const hashFile = path.join(config.stateDir, "linkedin-resume-hash.txt");
+  const currentHash = await computeFileHash(resume.resumePath);
+  const previousHash = await readFile(hashFile, "utf8").catch(() => "");
+
+  if (previousHash.trim() === currentHash) {
+    log("LinkedIn resume is already up to date (unchanged PDF hash).");
+    return;
+  }
+
+  log("Syncing updated resume PDF to LinkedIn Application Settings...");
+  await page.goto("https://www.linkedin.com/jobs/application-settings/", {
+    waitUntil: "domcontentloaded",
+    timeout: 45000,
+  });
+  await page.waitForTimeout(2500);
+
+  if (/\/login|\/checkpoint/i.test(page.url())) {
+    logWarn("LinkedIn redirected to login during resume sync. Skipping.");
+    return;
+  }
+
+  const fileInput = page.locator('input[type="file"]').first();
+  if ((await fileInput.count()) > 0) {
+    await fileInput.setInputFiles(resume.resumePath);
+    await page.waitForTimeout(3000);
+    if (!config.dryRun) {
+      await writeFile(hashFile, `${currentHash}\n`, "utf8");
+    }
+    log(`LinkedIn resume uploaded: ${resume.filename}`);
+    return;
+  }
+
+  const uploadBtn = await firstVisible([
+    page.getByRole("button", { name: /upload resume/i }),
+    page.getByText(/upload resume/i).first(),
+  ]);
+
+  if (!uploadBtn) {
+    logWarn("LinkedIn resume upload control not found on application-settings page.");
+    return;
+  }
+
+  const chooserPromise = page.waitForEvent("filechooser", { timeout: 8000 });
+  await uploadBtn.click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles(resume.resumePath);
+  await page.waitForTimeout(3000);
+
+  if (!config.dryRun) {
+    await writeFile(hashFile, `${currentHash}\n`, "utf8");
+  }
+  log(`LinkedIn resume uploaded: ${resume.filename}`);
+}
+
+function buildLinkedInSearchUrl(keyword: string, config: AppConfig): string {
+  const params = new URLSearchParams({
+    keywords: keyword,
+    location: config.linkedinLocation,
+    f_TPR: "r604800", // Past week (7 days)
+    f_AL: "true", // Easy Apply only
+  });
+  return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+}
+
+async function extractLinkedInCards(page: Page): Promise<JobListing[]> {
+  return page.evaluate(() => {
+    const cards = Array.from(
+      document.querySelectorAll(
+        "li[data-occludable-job-id], div.job-card-container[data-job-id]",
+      ),
+    );
+
+    const results: JobListing[] = [];
+    for (const card of cards) {
+      const id =
+        card.getAttribute("data-occludable-job-id")?.trim() ||
+        card.getAttribute("data-job-id")?.trim() ||
+        "";
+      const linkEl = card.querySelector("a.job-card-list__title, a.job-card-container__link") as HTMLAnchorElement | null;
+      const title = linkEl?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      if (!id || !title) continue;
+
+      const company =
+        (card.querySelector(".artdeco-entity-lockup__subtitle, .job-card-container__primary-description") as HTMLElement | null)
+          ?.textContent?.replace(/\s+/g, " ").trim() ?? "Unknown Company";
+
+      const location =
+        (card.querySelector(".job-card-container__metadata-wrapper li, .artdeco-entity-lockup__caption") as HTMLElement | null)
+          ?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+
+      results.push({
+        jobId: `li:${id}`,
+        title,
+        company,
+        experienceText: "",
+        location,
+        postedAgeText: "1 day ago", // f_TPR=r604800 already filters to past 7 days
+        snippet: (card as HTMLElement).innerText?.replace(/\s+/g, " ").trim() ?? "",
+        url: `https://www.linkedin.com/jobs/view/${id}/`,
+      });
+    }
+    return results;
+  });
+}
+
+async function dismissEasyApplyModal(page: Page): Promise<void> {
+  const closeBtn = await firstVisible([
+    page.locator('button[aria-label="Dismiss"]'),
+    page.getByRole("button", { name: /dismiss/i }),
+  ]);
+  if (closeBtn) {
+    await closeBtn.click().catch(() => {});
+    await page.waitForTimeout(800);
+    const discardBtn = await firstVisible([
+      page.getByRole("button", { name: /discard/i }),
+    ]);
+    if (discardBtn) {
+      await discardBtn.click().catch(() => {});
+    }
+  }
+}
+
+async function fillLinkedInInputs(page: Page, config: AppConfig): Promise<void> {
+  const modal = page.locator(".jobs-easy-apply-modal").first();
+  if ((await modal.count()) === 0) return;
+
+  const inputs = modal.locator(
+    "input[type='text']:not([disabled]), input[type='number']:not([disabled])",
+  );
+  const count = await inputs.count();
+  for (let i = 0; i < Math.min(count, 10); i++) {
+    const input = inputs.nth(i);
+    if (!(await input.isVisible().catch(() => false))) continue;
+    const val = (await input.inputValue().catch(() => "")).trim();
+    if (val) continue;
+
+    const id = await input.getAttribute("id");
+    let labelText = (await input.getAttribute("aria-label").catch(() => "")) ?? "";
+    if (id) {
+      const label = modal.locator(`label[for="${id}"]`).first();
+      labelText += " " + (await label.innerText().catch(() => ""));
+    }
+
+    if (/experience|years|how many/i.test(labelText)) {
+      await input.fill(String(config.experienceYears));
+    } else if (/notice/i.test(labelText)) {
+      await input.fill(String(config.noticePeriodDays));
+    }
+  }
+}
+
+async function applyLinkedInJob(
+  page: Page,
+  job: JobListing,
+  config: AppConfig,
+): Promise<{ status: JobOutcomeStatus; reason: string }> {
+  await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await page.waitForTimeout(2000);
+
+  const alreadyApplied = await firstVisible([
+    page.getByText(/applied\s+\d+|application\s+submitted/i).first(),
+  ]);
+  if (alreadyApplied) {
+    return { status: "already_applied", reason: "Already applied on LinkedIn" };
+  }
+
+  const easyApplyBtn = await firstVisible([
+    page.locator("button.jobs-apply-button:has-text('Easy Apply')"),
+    page.getByRole("button", { name: /easy apply/i }),
+  ]);
+
+  if (!easyApplyBtn) {
+    return { status: "skipped_external", reason: "No Easy Apply button found" };
+  }
+
+  if (config.dryRun) {
+    return {
+      status: "dry_run_match",
+      reason: "DRY_RUN enabled; LinkedIn Easy Apply button verified",
+    };
+  }
+
+  await easyApplyBtn.click();
+  await page.waitForTimeout(1500);
+
+  for (let step = 0; step < 6; step++) {
+    await fillLinkedInInputs(page, config);
+
+    const submitBtn = await firstVisible([
+      page.getByRole("button", { name: /submit application/i }),
+    ]);
+    if (submitBtn) {
+      await submitBtn.click();
+      await page.waitForTimeout(2500);
+      const sent = await firstVisible([
+        page.getByText(/application was sent|application sent/i).first(),
+      ]);
+      if (sent) {
+        await dismissEasyApplyModal(page);
+        return { status: "applied", reason: "Submitted via LinkedIn Easy Apply" };
+      }
+    }
+
+    const reviewBtn = await firstVisible([
+      page.getByRole("button", { name: /review/i }),
+    ]);
+    if (reviewBtn) {
+      await reviewBtn.click();
+      await page.waitForTimeout(1200);
+      continue;
+    }
+
+    const nextBtn = await firstVisible([
+      page.getByRole("button", { name: /^next$/i }),
+      page.getByRole("button", { name: /continue to next step/i }),
+    ]);
+    if (nextBtn) {
+      await nextBtn.click();
+      await page.waitForTimeout(1200);
+      const errorMsg = await firstVisible([
+        page.locator(".artdeco-inline-feedback--error"),
+      ]);
+      if (errorMsg) {
+        await dismissEasyApplyModal(page);
+        return {
+          status: "skipped_questionnaire",
+          reason: "Requires custom screening answers on LinkedIn",
+        };
+      }
+      continue;
+    }
+
+    break;
+  }
+
+  await dismissEasyApplyModal(page);
+  return {
+    status: "skipped_questionnaire",
+    reason: "Could not complete multi-step Easy Apply modal",
+  };
+}
+
+export async function runLinkedInAutomation(
+  resume: ResolvedResume,
+  profile: ResumeProfile,
+  config: AppConfig,
+): Promise<void> {
+  const profileDir = getLinkedInProfileDir(config.stateDir);
+  let context: BrowserContext | undefined;
+
+  try {
+    context = await chromium.launchPersistentContext(profileDir, {
+      headless: config.headless,
+      args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
+      viewport: { width: 1440, height: 1000 },
+      permissions: ["geolocation"],
+      geolocation: { latitude: 28.4595, longitude: 77.0266 },
+    });
+
+    const page = context.pages()[0] ?? (await context.newPage());
+    page.setDefaultTimeout(15000);
+
+    if (!config.headless && config.minimized) {
+      await minimizeBrowserWindow(context, page);
+    }
+
+    const loggedIn = await ensureLinkedInLoggedIn(page);
+    if (!loggedIn) {
+      return;
+    }
+
+    if (config.resumeUpdateEnabled) {
+      await syncLinkedInResume(page, resume, config);
+    }
+
+    if (!config.autoApplyEnabled) {
+      return;
+    }
+
+    const today = getLocalDateString();
+    const store = await loadAppliedJobs(config.stateDir);
+    const appliedToday = Object.values(store.jobs).filter(
+      (j) => j.date === today && j.jobId.startsWith("li:") && j.status === "applied",
+    ).length;
+
+    const remainingCap = Math.max(0, config.linkedinMaxAppliesPerDay - appliedToday);
+    if (remainingCap === 0) {
+      log(`LinkedIn daily cap (${config.linkedinMaxAppliesPerDay}) already reached for ${today}.`);
+      return;
+    }
+
+    const discovered = new Map<string, JobListing>();
+    for (const keyword of config.jobKeywords.slice(0, 4)) {
+      const url = buildLinkedInSearchUrl(keyword, config);
+      log(`LinkedIn searching (past 7 days, Easy Apply): "${keyword}"`);
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+      await page.waitForTimeout(2500);
+
+      const cards = await extractLinkedInCards(page);
+      log(`LinkedIn found ${cards.length} Easy Apply cards for "${keyword}".`);
+      for (const card of cards) {
+        if (!discovered.has(card.jobId)) {
+          discovered.set(card.jobId, card);
+        }
+      }
+      await humanDelay(1200, 2200);
+    }
+
+    const candidates = Array.from(discovered.values())
+      .filter((job) => !store.jobs[job.jobId])
+      .map((job) => ({
+        job,
+        match: scoreJobMatch(job, profile, {
+          experienceYears: config.experienceYears,
+          minMatchScore: config.minMatchScore,
+          jobFreshnessDays: config.jobFreshnessDays,
+        }),
+      }))
+      .filter((item) => item.match.eligible)
+      .sort((a, b) => b.match.score - a.match.score);
+
+    log(`LinkedIn eligible matches: ${candidates.length} (cap: ${remainingCap}).`);
+
+    let count = 0;
+    for (const { job, match } of candidates) {
+      if (count >= remainingCap) break;
+
+      log(`LinkedIn [${match.score}/100] "${job.title}" @ ${job.company}`);
+      const outcome = await applyLinkedInJob(page, job, config);
+      log(`LinkedIn outcome: ${outcome.status} — ${outcome.reason}`);
+
+      if (outcome.status === "applied" || outcome.status === "dry_run_match") {
+        count++;
+      }
+
+      if (!config.dryRun) {
+        await saveAppliedJob(config.stateDir, {
+          jobId: job.jobId,
+          title: job.title,
+          company: job.company,
+          location: job.location,
+          url: job.url,
+          score: match.score,
+          matchedSkills: match.matchedSkills,
+          status: outcome.status,
+          reason: outcome.reason,
+          timestamp: new Date().toISOString(),
+          date: today,
+        });
+      }
+
+      await humanDelay(2000, 4000);
+    }
+  } finally {
+    await context?.close().catch(() => {});
+  }
+}
