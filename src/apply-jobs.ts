@@ -97,6 +97,7 @@ async function extractJobCards(page: Page): Promise<JobListing[]> {
 
 function resolveScreeningAnswer(
   questionText: string,
+  profile: ResumeProfile,
   config: AppConfig,
 ): string | null {
   const q = questionText.toLowerCase();
@@ -119,6 +120,15 @@ function resolveScreeningAnswer(
   }
 
   if (/experience|how many years|yrs|years of/i.test(q)) {
+    // If asking about a specific tool/skill (e.g. "in Rsa Archer"), verify it appears in the resume
+    const topicMatch = q.match(/(?:experience|exp)\s+(?:do you have\s+)?(?:in|with|on)\s+([a-z0-9 .+#/-]{2,35})/i);
+    if (topicMatch) {
+      const topic = topicMatch[1].replace(/[?.,!]+$/, "").trim();
+      const isGeneric = /^(?:total|relevant|overall|it|software|cloud|devops|devsecops|work)$/i.test(topic);
+      if (!isGeneric && !profile.rawText.toLowerCase().includes(topic)) {
+        return null;
+      }
+    }
     return String(config.experienceYears);
   }
 
@@ -138,7 +148,9 @@ async function tryFillNaukriScreening(
   profile: ResumeProfile,
   config: AppConfig,
 ): Promise<boolean> {
-  for (let step = 0; step < 6; step++) {
+  const deadline = Date.now() + 18000;
+
+  for (let step = 0; step < 6 && Date.now() < deadline; step++) {
     const drawer = await firstVisible([
       jobPage.locator(".chatbot_Drawer, [class*='chatbot']"),
       jobPage.locator(".apply-questionnaire, [class*='questionnaire']"),
@@ -168,6 +180,8 @@ async function tryFillNaukriScreening(
       ),
     ]);
 
+    let answered = false;
+
     if (inputEl) {
       const tagName = await inputEl.evaluate((el) => el.tagName.toLowerCase()).catch(() => "input");
       const currentVal =
@@ -176,12 +190,15 @@ async function tryFillNaukriScreening(
           : (await inputEl.innerText().catch(() => "")).trim();
 
       if (!currentVal) {
-        const answer = resolveScreeningAnswer(questionText, config);
+        const answer = resolveScreeningAnswer(questionText, profile, config);
         if (!answer) {
           return false;
         }
         await inputEl.click().catch(() => {});
         await inputEl.fill(answer);
+        answered = true;
+      } else {
+        answered = true;
       }
     } else if (/notice\s*period|how soon|join/i.test(questionText) && config.noticePeriodDays === 0) {
       const immediateOpt = await firstVisible([
@@ -189,13 +206,15 @@ async function tryFillNaukriScreening(
       ]);
       if (immediateOpt) {
         await immediateOpt.click().catch(() => {});
+        answered = true;
       }
-    } else if (/willing to relocate|relocate/i.test(questionText)) {
+    } else if (/willing to relocate|relocate|living in/i.test(questionText)) {
       const yesOption = await firstVisible([
         drawer.locator("label:has-text('Yes'), button:has-text('Yes')"),
       ]);
       if (yesOption) {
         await yesOption.click().catch(() => {});
+        answered = true;
       }
     } else if (/do you have|are you|experience in|worked on/i.test(questionText)) {
       const hasMatchingSkill = profile.skills.some((s) =>
@@ -207,8 +226,13 @@ async function tryFillNaukriScreening(
         ]);
         if (yesOption) {
           await yesOption.click().catch(() => {});
+          answered = true;
         }
       }
+    }
+
+    if (!answered) {
+      return false;
     }
 
     const submitOrNext = await firstVisible([
@@ -220,7 +244,7 @@ async function tryFillNaukriScreening(
       return false;
     }
 
-    await submitOrNext.click().catch(() => {});
+    await submitOrNext.click({ timeout: 3000 }).catch(() => {});
     await jobPage.waitForTimeout(1500);
 
     const bodyAfter = (
