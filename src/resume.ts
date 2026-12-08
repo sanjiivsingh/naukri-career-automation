@@ -1,19 +1,29 @@
-import { access, readFile, readdir, rename, stat } from "node:fs/promises";
+import { access, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright";
 import { checkSecurityChallenge, firstVisible } from "./browser.js";
-import { log } from "./logger.js";
+import { log, logWarn } from "./logger.js";
+import { parseResumePdf } from "./resume-parser.js";
 import { getLocalDateString } from "./state.js";
 
 export interface ResolvedResume {
   resumePath: string;
   filename: string;
   sizeKb: number;
+  usedFallbackName: boolean;
+}
+
+function sanitizePart(value: string): string {
+  return value
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
 }
 
 export async function resolveAndValidateResume(
   resumeDir: string,
   maxResumeKb: number,
+  fallbackRole = "DevOps",
 ): Promise<ResolvedResume> {
   const entries = await readdir(resumeDir, { withFileTypes: true });
   const pdfFiles = entries.filter(
@@ -21,33 +31,39 @@ export async function resolveAndValidateResume(
   );
 
   if (pdfFiles.length === 0) {
-    throw new Error(`No PDF found in resume folder: ${resumeDir}`);
-  }
-
-  if (pdfFiles.length > 1) {
     throw new Error(
-      `Multiple PDFs found: ${pdfFiles.map((f) => f.name).join(", ")}. Keep exactly one PDF in resume/.`,
+      `No PDF found in resume folder (${resumeDir}). Put ONLY your single resume PDF in resume/.`,
     );
   }
 
-  const originalFilename = pdfFiles[0].name;
-  const parsed = path.parse(originalFilename);
-  const currentDate = getLocalDateString();
-  const baseName = parsed.name.replace(/_\d{4}-\d{2}-\d{2}$/, "");
-  const renamedFilename = `${baseName}_${currentDate}${parsed.ext}`;
+  let selectedFilename = pdfFiles[0].name;
 
-  const originalPath = path.join(resumeDir, originalFilename);
-  const renamedPath = path.join(resumeDir, renamedFilename);
+  if (pdfFiles.length > 1) {
+    const withStats = await Promise.all(
+      pdfFiles.map(async (f) => {
+        const fullPath = path.join(resumeDir, f.name);
+        const s = await stat(fullPath);
+        return { name: f.name, fullPath, mtimeMs: s.mtimeMs };
+      }),
+    );
+    withStats.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    selectedFilename = withStats[0].name;
 
-  if (originalFilename !== renamedFilename) {
-    await rename(originalPath, renamedPath);
-    log(`Resume renamed: ${originalFilename} -> ${renamedFilename}`);
-  } else {
-    log(`Resume already has today's date: ${renamedFilename}`);
+    const toDelete = withStats.slice(1);
+    logWarn(
+      `Multiple PDFs found in resume/. Only put YOUR single resume in resume/. ` +
+        `Keeping newest (${selectedFilename}) and deleting: ${toDelete.map((d) => d.name).join(", ")}`,
+    );
+
+    for (const oldFile of toDelete) {
+      await unlink(oldFile.fullPath).catch(() => {});
+    }
   }
 
-  await access(renamedPath);
-  const fileStat = await stat(renamedPath);
+  const originalPath = path.join(resumeDir, selectedFilename);
+  await access(originalPath);
+  const fileStat = await stat(originalPath);
+
   if (!fileStat.isFile() || fileStat.size === 0) {
     throw new Error("Resume file is missing or empty.");
   }
@@ -56,19 +72,102 @@ export async function resolveAndValidateResume(
     throw new Error(`Resume exceeds configured ${maxResumeKb} KiB limit.`);
   }
 
-  const file = await readFile(renamedPath);
+  const file = await readFile(originalPath);
   if (file.subarray(0, 5).toString("ascii") !== "%PDF-") {
     throw new Error("Resume is not a valid PDF file.");
   }
 
+  const currentDate = getLocalDateString();
+  const parsedPdf = await parseResumePdf(originalPath, fallbackRole).catch(() => null);
+
+  let firstName = parsedPdf?.firstName || "Candidate";
+  let lastName = parsedPdf?.lastName || "Resume";
+  let roleSlug = parsedPdf?.targetRole || sanitizePart(fallbackRole) || "DevOps";
+  let usedFallbackName = firstName === "Candidate" && lastName === "Resume";
+
+  // If mock/image-only PDF couldn't extract text, preserve non-date base if already structured
+  if (!parsedPdf) {
+    const baseNoDate = path
+      .parse(selectedFilename)
+      .name.replace(/_\d{4}-\d{2}-\d{2}$/, "");
+    const parts = baseNoDate.split("_").filter(Boolean);
+    if (parts.length >= 2) {
+      firstName = sanitizePart(parts[0]);
+      lastName = sanitizePart(parts[1]);
+      roleSlug = parts[2] ? sanitizePart(parts.slice(2).join("_")) : roleSlug;
+      usedFallbackName = false;
+    }
+  }
+
+  const standardizedFilename = `${sanitizePart(firstName)}_${sanitizePart(lastName)}_${sanitizePart(roleSlug)}_${currentDate}.pdf`;
+  const targetPath = path.join(resumeDir, standardizedFilename);
+
+  if (selectedFilename !== standardizedFilename) {
+    await rename(originalPath, targetPath);
+    log(`Resume standardized: ${selectedFilename} -> ${standardizedFilename}`);
+  } else {
+    log(`Resume already matches standard format: ${standardizedFilename}`);
+  }
+
   const sizeKb = Number((fileStat.size / 1024).toFixed(1));
-  log(`PDF validated: ${renamedFilename} (${sizeKb} KiB).`);
+  log(`PDF validated: ${standardizedFilename} (${sizeKb} KiB).`);
 
   return {
-    resumePath: renamedPath,
-    filename: renamedFilename,
+    resumePath: targetPath,
+    filename: standardizedFilename,
     sizeKb,
+    usedFallbackName,
   };
+}
+
+export async function renameResumeFromNaukriProfileIfNeeded(
+  page: Page,
+  resume: ResolvedResume,
+  fallbackRole: string,
+): Promise<ResolvedResume> {
+  if (!resume.usedFallbackName) return resume;
+
+  await page.goto("https://www.naukri.com/mnjuser/profile", {
+    waitUntil: "domcontentloaded",
+    timeout: 45000,
+  });
+  await page.waitForTimeout(2000);
+
+  const nameText = (
+    await page
+      .locator(".fullname, .user-name, h1")
+      .first()
+      .innerText()
+      .catch(() => "")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const words = nameText
+    .split(/\s+/)
+    .map((w) => sanitizePart(w))
+    .filter((w) => /^[A-Za-z]+$/.test(w));
+
+  if (words.length < 2) return resume;
+
+  const firstName = words[0];
+  const lastName = words[words.length - 1];
+  const roleSlug = sanitizePart(fallbackRole) || "DevOps";
+  const newFilename = `${firstName}_${lastName}_${roleSlug}_${getLocalDateString()}.pdf`;
+  const newPath = path.join(path.dirname(resume.resumePath), newFilename);
+
+  if (newFilename !== resume.filename) {
+    await rename(resume.resumePath, newPath);
+    log(`Resume renamed from Naukri profile: ${resume.filename} -> ${newFilename}`);
+    return {
+      ...resume,
+      resumePath: newPath,
+      filename: newFilename,
+      usedFallbackName: false,
+    };
+  }
+
+  return resume;
 }
 
 export async function updateResumeOnNaukri(

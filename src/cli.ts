@@ -193,7 +193,8 @@ async function runSetup(): Promise<void> {
     console.log(`\n${schedMsg}`);
 
     console.log("\nNext steps:");
-    console.log("1. Put your single resume PDF inside the 'resume/' folder.");
+    console.log("1. Put ONLY your single resume PDF inside 'resume/' (any extra/older PDFs are auto-deleted).");
+    console.log("   It will be auto-renamed to FirstName_LastName_Role_YYYY-MM-DD.pdf on the first run.");
     console.log("2. (Optional, one-time) Run 'npm run linkedin:login' to save your LinkedIn session.");
     console.log("3. Run 'npm run dry-run' to test without submitting, or 'npm run status' anytime.\n");
   } finally {

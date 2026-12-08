@@ -21,9 +21,10 @@ npm install
 ```
 
 ### Step 3: Add Your Resume PDF
-1. Place **one** `.pdf` file (your resume, under `300 KiB`) inside the `resume/` folder.
+1. Place **ONLY your single `.pdf` resume** (under `300 KiB`) inside the `resume/` folder.
+   - **Important Warning**: Keep **only one** `.pdf` in `resume/`. If multiple PDFs are found, the tool warns you, keeps the most recent PDF, and **deletes older PDFs** automatically before renaming.
    - `resume/*.pdf` is gitignored, so your resume stays private on your machine.
-   - Anytime you update your resume in the future, just replace the PDF in `resume/`—the tool automatically detects the new file, updates its date suffix, re-parses your skills, and uploads it.
+   - Whatever your original filename is (e.g., `my_cv_final.pdf`), on the first run it is automatically renamed to `FirstName_LastName_Role_YYYY-MM-DD.pdf` using the name and role detected from your resume (or Naukri profile).
 
 ### Step 4: Run the Interactive Setup Wizard
 ```bash

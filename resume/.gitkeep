@@ -1,1 +1,2 @@
-# Place your single resume PDF in this folder (gitignored).
+# WARNING: Put ONLY your single resume PDF in this folder (gitignored).
+# If multiple PDFs exist, only the newest is kept and older PDFs are deleted automatically.

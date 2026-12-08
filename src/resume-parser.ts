@@ -3,6 +3,9 @@ import { extractText } from "unpdf";
 
 export interface ResumeProfile {
   rawText: string;
+  firstName: string;
+  lastName: string;
+  targetRole: string;
   skills: string[];
   roleTerms: string[];
 }
@@ -69,7 +72,81 @@ const ROLE_PATTERNS: Array<{ term: string; regex: RegExp }> = [
   { term: "cloud security", regex: /\bcloud\s+security\b/i },
 ];
 
-export function extractProfileFromText(rawText: string): ResumeProfile {
+function toTitleWord(word: string): string {
+  const clean = word.replace(/[^a-zA-Z0-9]/g, "");
+  if (!clean) return "";
+  return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+}
+
+export function extractNameAndRole(
+  rawText: string,
+  roleTerms: string[],
+  fallbackRole = "DevOps",
+): { firstName: string; lastName: string; targetRole: string } {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  let firstName = "Candidate";
+  let lastName = "Resume";
+
+  for (const line of lines) {
+    if (
+      /@|https?:\/\/|linkedin\.com|github\.com|\+?\d[\d\s-]{6,}|^(resume|curriculum vitae|cv|profile|summary)$/i.test(
+        line,
+      )
+    ) {
+      continue;
+    }
+    const words = line.split(/\s+/).map(toTitleWord).filter(Boolean);
+    if (words.length >= 2 && words.length <= 4 && words.every((w) => /^[A-Za-z]+$/.test(w))) {
+      firstName = words[0];
+      lastName = words[words.length - 1];
+      break;
+    }
+  }
+
+  let rawRole = roleTerms[0] || fallbackRole;
+  for (const line of lines.slice(1, 6)) {
+    if (
+      /\b(devsecops|devops|cloud\s*(?:&|and)?\s*devsecops|cloud\s+engineer|platform\s+engineer|site\s+reliability|sre|software\s+engineer|full\s*stack|backend|frontend|data\s+engineer)\b/i.test(
+        line,
+      )
+    ) {
+      if (/\bdevsecops\b/i.test(line)) rawRole = "DevSecOps";
+      else if (/\bdevops\b/i.test(line)) rawRole = "DevOps";
+      else if (/\bplatform\s+engineer\b/i.test(line)) rawRole = "Platform_Engineer";
+      else if (/\bcloud\s+engineer\b/i.test(line)) rawRole = "Cloud_Engineer";
+      else if (/\bsre|site\s+reliability\b/i.test(line)) rawRole = "SRE";
+      break;
+    }
+  }
+
+  const formattedRole = rawRole
+    .trim()
+    .split(/[\s_/]+/)
+    .map(toTitleWord)
+    .filter(Boolean)
+    .join("_");
+
+  const targetRole =
+    /^devsecops$/i.test(formattedRole)
+      ? "DevSecOps"
+      : /^devops$/i.test(formattedRole)
+        ? "DevOps"
+        : /^sre$/i.test(formattedRole)
+          ? "SRE"
+          : formattedRole || "DevOps";
+
+  return { firstName, lastName, targetRole };
+}
+
+export function extractProfileFromText(
+  rawText: string,
+  fallbackRole = "DevOps",
+): ResumeProfile {
   const normalized = rawText.toLowerCase();
 
   const skills = KNOWN_SKILLS.filter((skill) => {
@@ -82,16 +159,28 @@ export function extractProfileFromText(rawText: string): ResumeProfile {
     (entry) => entry.term,
   );
 
+  const { firstName, lastName, targetRole } = extractNameAndRole(
+    rawText,
+    roleTerms,
+    fallbackRole,
+  );
+
   return {
     rawText,
+    firstName,
+    lastName,
+    targetRole,
     skills: Array.from(new Set(skills)),
     roleTerms: Array.from(new Set(roleTerms)),
   };
 }
 
-export async function parseResumePdf(resumePath: string): Promise<ResumeProfile> {
+export async function parseResumePdf(
+  resumePath: string,
+  fallbackRole = "DevOps",
+): Promise<ResumeProfile> {
   const buffer = await readFile(resumePath);
   const result = await extractText(new Uint8Array(buffer), { mergePages: true });
   const text = Array.isArray(result.text) ? result.text.join("\n") : result.text;
-  return extractProfileFromText(text ?? "");
+  return extractProfileFromText(text ?? "", fallbackRole);
 }

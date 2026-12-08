@@ -13,6 +13,7 @@ import { sendRunReport } from "./mailer.js";
 import { parseResumePdf } from "./resume-parser.js";
 import {
   detectNaukriNoticePeriodDays,
+  renameResumeFromNaukriProfileIfNeeded,
   resolveAndValidateResume,
   updateResumeOnNaukri,
 } from "./resume.js";
@@ -63,8 +64,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  const resume = await resolveAndValidateResume(config.resumeDir, config.maxResumeKb);
-  const profile = await parseResumePdf(resume.resumePath);
+  const fallbackRole = config.jobKeywords[0] ?? "DevOps";
+  let resume = await resolveAndValidateResume(
+    config.resumeDir,
+    config.maxResumeKb,
+    fallbackRole,
+  );
+  const profile = await parseResumePdf(resume.resumePath, fallbackRole);
   log(
     `Parsed resume profile: roles=[${profile.roleTerms.join(", ")}], skills=${profile.skills.length} | Slot=${slot.toUpperCase()}`,
   );
@@ -103,6 +109,10 @@ async function main(): Promise<void> {
       }
 
       await login(page, config);
+
+      if (resume.usedFallbackName) {
+        resume = await renameResumeFromNaukriProfileIfNeeded(page, resume, fallbackRole);
+      }
 
       if (config.resumeUpdateEnabled && !resumeDoneToday) {
         await updateResumeOnNaukri(page, resume);
