@@ -32,8 +32,8 @@ npm run setup
 The wizard will ask you for:
 1. **Naukri Email / Username & Password** (saved locally in `.env` with `0600` permissions; never committed).
 2. **Report Email & Resend API Key** *(optional, recommended)*:
-   - Create a free account at [resend.com](https://resend.com) and generate an API key (`re_...`).
-   - No Gmail 2FA or App Password required! (If you prefer SMTP instead, leave the Resend key blank and enter your SMTP details.)
+   - Create your own free account at [resend.com](https://resend.com) using the **same email address** where you want reports delivered, and generate an API key (`re_...`).
+   - *(Resend's free `onboarding@resend.dev` sender only delivers to the email that owns that API key unless you verify a custom domain. Leave it blank if you want to skip email reports or use SMTP instead.)*
 3. **Job Keywords, Locations, & Years of Experience** (press Enter to accept defaults).
 4. **Playwright Chromium** installation (confirm `Y`).
 5. **Automatic OS Schedule**: Registers a twice-daily background job (`09:00` and `21:00`) for your OS:
