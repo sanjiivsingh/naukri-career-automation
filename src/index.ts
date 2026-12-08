@@ -18,6 +18,7 @@ import {
 } from "./resume.js";
 import {
   ensureStateDir,
+  getAllJobsForDate,
   getAppliedJobsForDate,
   getLocalDateString,
   getRunSlot,
@@ -172,17 +173,35 @@ async function main(): Promise<void> {
   }
 
   if (!config.dryRun) {
-    const appliedToday = await getAppliedJobsForDate(config.stateDir, today);
-    await sendRunReport(config, {
-      date: today,
-      slot,
-      resumeFilename: resume.filename,
-      resumeStatus,
-      naukriAppliedThisRun,
-      linkedinAppliedThisRun,
-      appliedToday,
-      errors: runErrors,
-    });
+    const forceReport = process.argv.includes("--send-report");
+    const emailSentToday = await hasDailyMarker(config.stateDir, "email", today);
+    const shouldSendDailyEmail =
+      forceReport || (slot === "pm" && !emailSentToday);
+
+    if (shouldSendDailyEmail) {
+      const appliedToday = await getAppliedJobsForDate(config.stateDir, today);
+      const allJobsToday = await getAllJobsForDate(config.stateDir, today);
+      const sent = await sendRunReport(config, {
+        date: today,
+        slot,
+        resumeFilename: resume.filename,
+        resumeStatus,
+        naukriAppliedThisRun,
+        linkedinAppliedThisRun,
+        appliedToday,
+        allJobsToday,
+        errors: runErrors,
+      });
+      if (sent) {
+        await writeDailyMarker(config.stateDir, "email", today);
+      }
+    } else {
+      log(
+        emailSentToday
+          ? `Daily email report already sent today (${today}).`
+          : `Deferring daily email report to PM run (${today}). Pass --send-report to send now.`,
+      );
+    }
   }
 }
 

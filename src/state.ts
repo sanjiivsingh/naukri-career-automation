@@ -50,7 +50,7 @@ export async function isAutomationPaused(stateDir: string): Promise<boolean> {
 
 export async function hasDailyMarker(
   stateDir: string,
-  kind: "resume" | "apply" | "linkedin",
+  kind: "resume" | "apply" | "linkedin" | "email",
   date = getLocalDateString(),
 ): Promise<boolean> {
   try {
@@ -63,7 +63,7 @@ export async function hasDailyMarker(
 
 export async function writeDailyMarker(
   stateDir: string,
-  kind: "resume" | "apply" | "linkedin",
+  kind: "resume" | "apply" | "linkedin" | "email",
   date = getLocalDateString(),
 ): Promise<void> {
   await ensureStateDir(stateDir);
@@ -128,6 +128,14 @@ export async function writeSlotMarker(
     `${new Date().toISOString()}\n`,
     "utf8",
   );
+}
+
+export async function getAllJobsForDate(
+  stateDir: string,
+  date = getLocalDateString(),
+): Promise<AppliedJobRecord[]> {
+  const store = await loadAppliedJobs(stateDir);
+  return Object.values(store.jobs).filter((job) => job.date === date);
 }
 
 export async function getAppliedJobsForDate(
