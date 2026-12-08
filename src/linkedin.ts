@@ -19,6 +19,7 @@ import {
   saveAppliedJob,
   type JobOutcomeStatus,
 } from "./state.js";
+import { recordMarketTrends } from "./trends.js";
 
 export function getLinkedInProfileDir(stateDir: string): string {
   return path.join(stateDir, "linkedin-profile");
@@ -359,6 +360,12 @@ export async function runLinkedInAutomation(
         }
       }
       await humanDelay(1200, 2200);
+    }
+
+    if (!config.dryRun && discovered.size > 0) {
+      await recordMarketTrends(config.stateDir, Array.from(discovered.values()), today).catch(
+        () => {},
+      );
     }
 
     const candidates = Array.from(discovered.values())

@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import type { AppConfig } from "./config.js";
 import { log, logWarn } from "./logger.js";
 import type { AppliedJobRecord, RunSlot } from "./state.js";
+import type { MarketInsights } from "./trends.js";
 
 export interface RunReportData {
   date: string;
@@ -12,6 +13,7 @@ export interface RunReportData {
   linkedinAppliedThisRun: number;
   appliedToday: AppliedJobRecord[];
   allJobsToday: AppliedJobRecord[];
+  marketInsights?: MarketInsights;
   errors: string[];
 }
 
@@ -56,6 +58,22 @@ export async function sendRunReport(
           )
           .join("\n");
 
+  const insights = report.marketInsights;
+  const trendsText =
+    !insights || insights.totalJobsAnalyzed === 0
+      ? ""
+      : [
+          "",
+          `=== Market Trends & Resume Suggestions (${insights.totalJobsAnalyzed} jobs scanned) ===`,
+          `Top In-Demand Skills : ${insights.topMarketSkills.map((s) => `${s.skill} (${s.percent}%)`).join(", ")}`,
+          insights.missingKeywords.length > 0
+            ? `Missing From Resume  : ${insights.missingKeywords.map((m) => `${m.skill} (${m.percent}%)`).join(", ")}`
+            : "Missing From Resume  : None of the top market keywords are missing!",
+          "",
+          "Personal Resume Advice:",
+          ...insights.recommendations.map((r) => `- ${r}`),
+        ].join("\n");
+
   const unansweredText =
     unansweredJobs.length === 0
       ? ""
@@ -64,7 +82,7 @@ export async function sendRunReport(
           "=== Unanswered Recruiter Questions (Action Needed) ===",
           ...unansweredJobs.map(
             (j, idx) =>
-              `${idx + 1}. ${j.title} @ ${j.company}\n   Question: ${j.unansweredQuestion}` +
+              `${idx + 1}. ${j.title} @ ${jobLabelCompany(j)}\n   Question: ${j.unansweredQuestion}` +
               (j.availableOptions?.length
                 ? `\n   Options: ${j.availableOptions.join(" | ")}`
                 : ""),
@@ -80,10 +98,12 @@ export async function sendRunReport(
   const creditText = [
     "",
     "---",
-    "Built by Sanjeev Kumar Singh",
-    "GitHub  : https://github.com/sanjiivsingh",
-    "LinkedIn: https://www.linkedin.com/in/sanjiivsingh/",
-    "Repo    : https://github.com/sanjiivsingh/naukri-career-automation",
+    "Best regards,",
+    "Sanjeev Kumar Singh",
+    "Cloud & DevSecOps Engineer",
+    "GitHub   : https://github.com/sanjiivsingh",
+    "LinkedIn : https://www.linkedin.com/in/sanjiivsingh/",
+    "Project  : https://github.com/sanjiivsingh/naukri-career-automation",
   ].join("\n");
 
   const textBody = [
@@ -101,6 +121,7 @@ export async function sendRunReport(
     "",
     "=== Actual Jobs Applied Today ===",
     jobListText,
+    trendsText,
     unansweredText,
     report.errors.length > 0 ? `\nWarnings/Errors:\n- ${report.errors.join("\n- ")}` : "",
     creditText,
@@ -111,7 +132,7 @@ export async function sendRunReport(
   const jobRowsHtml =
     report.appliedToday.length === 0
       ? "<p>No new applications submitted today.</p>"
-      : `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:sans-serif;font-size:13px;">
+      : `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:sans-serif;font-size:13px;width:100%;">
           <thead>
             <tr style="background:#f4f4f5;">
               <th align="left">Platform</th>
@@ -128,10 +149,10 @@ export async function sendRunReport(
                 (job) =>
                   `<tr>
                     <td>${job.jobId.startsWith("li:") ? "LinkedIn" : "Naukri"}</td>
-                    <td><a href="${job.url}">${job.title}</a></td>
+                    <td><a href="${job.url}" style="color:#2563eb;text-decoration:none;">${job.title}</a></td>
                     <td>${job.company}</td>
                     <td>${job.location || "N/A"}</td>
-                    <td>${job.score}/100</td>
+                    <td><strong>${job.score}/100</strong></td>
                     <td>${job.matchedSkills.slice(0, 6).join(", ")}</td>
                   </tr>`,
               )
@@ -139,11 +160,34 @@ export async function sendRunReport(
           </tbody>
         </table>`;
 
+  const trendsHtml =
+    !insights || insights.totalJobsAnalyzed === 0
+      ? ""
+      : `
+        <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:14px 16px;border-radius:6px;margin-top:18px;">
+          <h3 style="margin:0 0 8px;color:#0c4a6e;">Market Trends &amp; Personal Resume Suggestions (${insights.totalJobsAnalyzed} jobs scanned)</h3>
+          <p style="margin:4px 0;"><strong>Top In-Demand Skills Today:</strong> ${insights.topMarketSkills
+            .map((s) => `<span style="background:#e0f2fe;padding:2px 6px;border-radius:4px;font-size:12px;">${s.skill} (${s.percent}%)</span>`)
+            .join(" ")}</p>
+          ${
+            insights.missingKeywords.length > 0
+              ? `<p style="margin:8px 0 4px;"><strong>Keywords Missing From Your Resume:</strong> ${insights.missingKeywords
+                  .map((m) => `<span style="background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:12px;">${m.skill} (${m.percent}%)</span>`)
+                  .join(" ")}</p>`
+              : `<p style="margin:8px 0 4px;color:#065f46;"><strong>Great coverage:</strong> Your resume already covers the top in-demand keywords seen today.</p>`
+          }
+          <p style="margin:10px 0 4px;"><strong>My Suggestions to Boost Your Shortlisting:</strong></p>
+          <ul style="margin:4px 0 0 18px;padding:0;">
+            ${insights.recommendations.map((r) => `<li>${r}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+
   const unansweredHtml =
     unansweredJobs.length === 0
       ? ""
       : `
-        <h3>Unanswered Recruiter Questions (Action Needed)</h3>
+        <h3 style="margin-top:18px;">Unanswered Recruiter Questions (Action Needed)</h3>
         <ul>
           ${unansweredJobs
             .map(
@@ -169,9 +213,9 @@ export async function sendRunReport(
       `;
 
   const htmlBody = `
-    <div style="font-family:sans-serif;line-height:1.5;color:#111827;">
-      <h2>Daily Career Automation Report (${report.date})</h2>
-      <p><strong>Resume:</strong> ${report.resumeFilename} (${report.resumeStatus})</p>
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.55;color:#111827;max-width:720px;margin:0 auto;">
+      <h2 style="margin-bottom:4px;color:#0f172a;">Daily Career Automation Report (${report.date})</h2>
+      <p style="margin-top:0;color:#475569;"><strong>Resume:</strong> ${report.resumeFilename} (${report.resumeStatus})</p>
       <ul>
         <li><strong>Total jobs applied today:</strong> ${totalToday} (Naukri: ${naukriApplied.length}, LinkedIn: ${linkedinApplied.length})</li>
         <li><strong>Skipped (External company site):</strong> ${skippedExternal.length}</li>
@@ -181,20 +225,27 @@ export async function sendRunReport(
       </ul>
       <h3>Actual Jobs Applied Today</h3>
       ${jobRowsHtml}
+      ${trendsHtml}
       ${unansweredHtml}
       ${
         report.errors.length > 0
           ? `<h3>Warnings / Errors</h3><ul>${report.errors.map((e) => `<li>${e}</li>`).join("")}</ul>`
           : ""
       }
-      <hr style="margin:24px 0 12px;border:none;border-top:1px solid #e5e7eb;" />
-      <p style="font-size:12px;color:#4b5563;">
-        Built by <strong>Sanjeev Kumar Singh</strong><br/>
-        Follow me on
-        <a href="https://github.com/sanjiivsingh">GitHub</a> &middot;
-        <a href="https://www.linkedin.com/in/sanjiivsingh/">LinkedIn</a> &middot;
-        <a href="https://github.com/sanjiivsingh/naukri-career-automation">Project Repository</a>
-      </p>
+
+      <table cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:2px solid #0f172a;padding-top:14px;width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+        <tr>
+          <td style="padding-top:12px;">
+            <div style="font-size:15px;font-weight:700;color:#0f172a;">Sanjeev Kumar Singh</div>
+            <div style="font-size:13px;color:#475569;margin-bottom:8px;">Cloud &amp; DevSecOps Engineer &middot; Creator of Naukri &amp; LinkedIn Career Automation</div>
+            <div>
+              <a href="https://github.com/sanjiivsingh" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:5px 11px;border-radius:4px;font-size:12px;margin-right:6px;">Follow on GitHub</a>
+              <a href="https://www.linkedin.com/in/sanjiivsingh/" style="display:inline-block;background:#0a66c2;color:#ffffff;text-decoration:none;padding:5px 11px;border-radius:4px;font-size:12px;margin-right:6px;">Connect on LinkedIn</a>
+              <a href="https://github.com/sanjiivsingh/naukri-career-automation" style="display:inline-block;background:#f1f5f9;color:#0f172a;text-decoration:none;padding:5px 11px;border-radius:4px;font-size:12px;border:1px solid #cbd5e1;">Star Project Repo</a>
+            </div>
+          </td>
+        </tr>
+      </table>
     </div>
   `;
 
@@ -250,4 +301,8 @@ export async function sendRunReport(
     );
     return false;
   }
+}
+
+function jobLabelCompany(j: AppliedJobRecord): string {
+  return j.company || "Unknown Company";
 }

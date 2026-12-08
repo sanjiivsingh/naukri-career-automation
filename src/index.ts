@@ -28,6 +28,7 @@ import {
   writeDailyMarker,
   writeSlotMarker,
 } from "./state.js";
+import { buildMarketInsights } from "./trends.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -181,6 +182,7 @@ async function main(): Promise<void> {
     if (shouldSendDailyEmail) {
       const appliedToday = await getAppliedJobsForDate(config.stateDir, today);
       const allJobsToday = await getAllJobsForDate(config.stateDir, today);
+      const marketInsights = await buildMarketInsights(config.stateDir, profile, today);
       const sent = await sendRunReport(config, {
         date: today,
         slot,
@@ -190,6 +192,7 @@ async function main(): Promise<void> {
         linkedinAppliedThisRun,
         appliedToday,
         allJobsToday,
+        marketInsights,
         errors: runErrors,
       });
       if (sent) {

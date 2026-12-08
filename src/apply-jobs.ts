@@ -11,6 +11,7 @@ import {
   saveAppliedJob,
   type JobOutcomeStatus,
 } from "./state.js";
+import { recordMarketTrends } from "./trends.js";
 
 export interface ApplySummary {
   searched: number;
@@ -563,6 +564,12 @@ export async function runAutoApply(
   }
 
   summary.searched = discovered.size;
+
+  if (!config.dryRun && discovered.size > 0) {
+    await recordMarketTrends(config.stateDir, Array.from(discovered.values()), today).catch(
+      () => {},
+    );
+  }
 
   const scoredCandidates: Array<{
     job: JobListing;
