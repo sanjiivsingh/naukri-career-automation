@@ -11,7 +11,11 @@ import { runLinkedInAutomation } from "./linkedin.js";
 import { log, logError } from "./logger.js";
 import { sendRunReport } from "./mailer.js";
 import { parseResumePdf } from "./resume-parser.js";
-import { resolveAndValidateResume, updateResumeOnNaukri } from "./resume.js";
+import {
+  detectNaukriNoticePeriodDays,
+  resolveAndValidateResume,
+  updateResumeOnNaukri,
+} from "./resume.js";
 import {
   ensureStateDir,
   getAppliedJobsForDate,
@@ -100,6 +104,13 @@ async function main(): Promise<void> {
 
       if (config.resumeUpdateEnabled && !resumeDoneToday) {
         await updateResumeOnNaukri(page, resume);
+        if (!process.env.NOTICE_PERIOD_DAYS) {
+          const detectedNotice = await detectNaukriNoticePeriodDays(page);
+          if (detectedNotice !== null) {
+            config.noticePeriodDays = detectedNotice;
+            log(`Detected Naukri profile notice period: ${detectedNotice} days.`);
+          }
+        }
         if (!config.dryRun) {
           await writeDailyMarker(config.stateDir, "resume", today);
         }

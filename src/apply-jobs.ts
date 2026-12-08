@@ -131,6 +131,13 @@ async function tryFillNaukriScreening(
           return false;
         }
       }
+    } else if (/notice\s*period|how soon|join/i.test(drawerText) && config.noticePeriodDays === 0) {
+      const immediateOpt = await firstVisible([
+        drawer.locator("label:has-text('Immediate'), button:has-text('Immediate')"),
+      ]);
+      if (immediateOpt) {
+        await immediateOpt.click().catch(() => {});
+      }
     } else if (/do you have|are you|experience in|worked on/i.test(drawerText)) {
       const hasMatchingSkill = profile.skills.some((s) =>
         drawerText.toLowerCase().includes(s),

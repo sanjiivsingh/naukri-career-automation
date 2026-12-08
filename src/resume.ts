@@ -164,3 +164,19 @@ export async function updateResumeOnNaukri(
     `Upload success could not be verified for ${resume.filename}. Check Naukri profile manually.`,
   );
 }
+
+export async function detectNaukriNoticePeriodDays(page: Page): Promise<number | null> {
+  const body = (
+    await page
+      .locator("body")
+      .innerText()
+      .catch(() => "")
+  ).slice(0, 15000);
+
+  if (/immediate\s*(?:joiner|available)|0\s*days/i.test(body)) return 0;
+  if (/15\s*days\s*or\s*less/i.test(body)) return 15;
+  if (/1\s*month/i.test(body)) return 30;
+  if (/2\s*months/i.test(body)) return 60;
+  if (/3\s*months/i.test(body)) return 90;
+  return null;
+}

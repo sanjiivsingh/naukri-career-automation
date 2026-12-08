@@ -123,7 +123,7 @@ npm run resume-schedule
 | `JOB_KEYWORDS` | `DevSecOps,DevOps,Cloud Engineer,Azure DevOps,Platform Engineer,Freelance DevOps,Contract DevOps` | Comma-separated search queries |
 | `JOB_LOCATIONS` | `Bengaluru,Pune,Hyderabad,Delhi NCR,Remote` | Preferred locations |
 | `EXPERIENCE_YEARS` | `5` | Years of experience for search and screening forms |
-| `NOTICE_PERIOD_DAYS` | `30` | Notice period (days) for screening forms |
+| `NOTICE_PERIOD_DAYS` | `0` | Notice period in days (`0` = immediate joiner) |
 | `JOB_FRESHNESS_DAYS` | `7` | Only consider jobs posted within N days |
 | `MAX_APPLIES_PER_DAY` | `10` | Maximum Naukri applications per day |
 | `MIN_MATCH_SCORE` | `20` | Minimum resume-match score (0–100) |

@@ -92,6 +92,11 @@ async function runSetup(): Promise<void> {
       "Gurugram,Delhi NCR,Noida,Remote,Bengaluru",
     );
     const experience = await ask("Years of Experience", "EXPERIENCE_YEARS", "5");
+    const noticePeriod = await ask(
+      "Notice Period in days (0 for immediate joiner)",
+      "NOTICE_PERIOD_DAYS",
+      "0",
+    );
 
     const envLines = [
       `NAUKRI_USERNAME=${username}`,
@@ -107,6 +112,7 @@ async function runSetup(): Promise<void> {
       `JOB_KEYWORDS=${keywords}`,
       `JOB_LOCATIONS=${locations}`,
       `EXPERIENCE_YEARS=${experience}`,
+      `NOTICE_PERIOD_DAYS=${noticePeriod}`,
       `JOB_FRESHNESS_DAYS=${existing.JOB_FRESHNESS_DAYS ?? "7"}`,
       `MAX_APPLIES_PER_DAY=${existing.MAX_APPLIES_PER_DAY ?? "10"}`,
       `MIN_MATCH_SCORE=${existing.MIN_MATCH_SCORE ?? "20"}`,

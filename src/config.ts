@@ -44,6 +44,12 @@ function parsePositiveInt(value: string | undefined, defaultValue: number): numb
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : defaultValue;
 }
 
+function parseNonNegativeInt(value: string | undefined, defaultValue: number): number {
+  if (value === undefined || value.trim() === "") return defaultValue;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : defaultValue;
+}
+
 function parseCsv(value: string | undefined, fallback: string[]): string[] {
   if (!value || !value.trim()) return fallback;
   return value
@@ -98,8 +104,8 @@ export function loadConfig(): AppConfig {
     experienceYears: parsePositiveInt(process.env.EXPERIENCE_YEARS, 5),
     jobFreshnessDays: parsePositiveInt(process.env.JOB_FRESHNESS_DAYS, 7),
     maxAppliesPerDay: parsePositiveInt(process.env.MAX_APPLIES_PER_DAY, 10),
-    minMatchScore: parsePositiveInt(process.env.MIN_MATCH_SCORE, 20),
-    noticePeriodDays: parsePositiveInt(process.env.NOTICE_PERIOD_DAYS, 30),
+    minMatchScore: parseNonNegativeInt(process.env.MIN_MATCH_SCORE, 20),
+    noticePeriodDays: parseNonNegativeInt(process.env.NOTICE_PERIOD_DAYS, 0),
     resumeDir: path.resolve("resume"),
     artifactsDir: path.resolve("artifacts"),
     stateDir: getDefaultStateDir(),
