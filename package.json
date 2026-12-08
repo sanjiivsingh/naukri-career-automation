@@ -1,9 +1,9 @@
 {
-  "name": "naukri-career-automation",
+  "name": "applyflow",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Automated daily Naukri resume updater and resume-matched DevOps/DevSecOps job applicant",
+  "description": "ApplyFlow — Cross-platform Naukri & LinkedIn resume updater and resume-matched job auto-apply assistant",
   "scripts": {
     "setup": "tsx src/cli.ts setup",
     "start": "tsx src/index.ts",

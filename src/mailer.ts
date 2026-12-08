@@ -43,8 +43,13 @@ export async function sendRunReport(
   const failed = report.allJobsToday.filter((j) => j.status === "failed");
 
   const unansweredJobs = skippedQuestionnaire.filter((j) => j.unansweredQuestion);
+  const insights = report.marketInsights;
+  const topSkill = insights?.topMarketSkills[0]?.skill.toUpperCase();
 
-  const subject = `[Career Automation] ${report.date} Daily Report: ${totalToday} jobs applied`;
+  const subject =
+    totalToday > 0
+      ? `👨‍💻 ApplyFlow Digest (${report.date}): ${totalToday} Applied${topSkill ? ` · ${topSkill} Trending` : ""}`
+      : `👨‍💻 ApplyFlow Digest (${report.date}): Market Trends & Application Summary`;
 
   const jobListText =
     report.appliedToday.length === 0
@@ -58,7 +63,6 @@ export async function sendRunReport(
           )
           .join("\n");
 
-  const insights = report.marketInsights;
   const trendsText =
     !insights || insights.totalJobsAnalyzed === 0
       ? ""
@@ -89,7 +93,7 @@ export async function sendRunReport(
           ),
           "",
           "How to enable auto-answering for these in future runs:",
-          "1. Open your terminal in the naukri-career-automation folder.",
+          "1. Open your terminal in the applyflow folder.",
           "2. Run: npm run setup",
           "3. Enter missing details (such as CURRENT_CTC, EXPECTED_CTC, NOTICE_PERIOD_DAYS, CURRENT_LOCATION, HIGHEST_QUALIFICATION, TOTAL_EXPERIENCE_YEARS).",
           "4. Save & exit — future runs will automatically pick up your new answers.",
@@ -98,16 +102,15 @@ export async function sendRunReport(
   const creditText = [
     "",
     "---",
-    "Best regards,",
-    "Sanjeev Kumar Singh",
-    "Cloud & DevSecOps Engineer",
+    "👨‍💻 Sanjeev Kumar Singh",
+    "Cloud & DevSecOps Engineer | Creator of ApplyFlow",
     "GitHub   : https://github.com/sanjiivsingh",
     "LinkedIn : https://www.linkedin.com/in/sanjiivsingh/",
-    "Project  : https://github.com/sanjiivsingh/naukri-career-automation",
+    "ApplyFlow: https://github.com/sanjiivsingh/applyflow",
   ].join("\n");
 
   const textBody = [
-    `Daily Career Automation Report (${report.date})`,
+    `ApplyFlow Daily Digest (${report.date})`,
     "",
     `Resume File            : ${report.resumeFilename}`,
     `Resume Status          : ${report.resumeStatus}`,
@@ -204,7 +207,7 @@ export async function sendRunReport(
         <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:6px;margin-top:8px;">
           <strong>How to update your answers so future runs apply automatically:</strong>
           <ol style="margin:6px 0 0 18px;padding:0;">
-            <li>Open your terminal in the <code>naukri-career-automation</code> directory.</li>
+            <li>Open your terminal in the <code>applyflow</code> directory.</li>
             <li>Run <code>npm run setup</code>.</li>
             <li>Update your details (e.g., <code>CURRENT_CTC</code>, <code>EXPECTED_CTC</code>, <code>NOTICE_PERIOD_DAYS</code>, <code>CURRENT_LOCATION</code>, <code>HIGHEST_QUALIFICATION</code>, <code>TOTAL_EXPERIENCE_YEARS</code>).</li>
             <li>Press Enter to keep unchanged settings — the next scheduled run will use the updated <code>.env</code> automatically.</li>
@@ -214,7 +217,7 @@ export async function sendRunReport(
 
   const htmlBody = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.55;color:#111827;max-width:720px;margin:0 auto;">
-      <h2 style="margin-bottom:4px;color:#0f172a;">Daily Career Automation Report (${report.date})</h2>
+      <h2 style="margin-bottom:4px;color:#0f172a;">👨‍💻 ApplyFlow Daily Digest (${report.date})</h2>
       <p style="margin-top:0;color:#475569;"><strong>Resume:</strong> ${report.resumeFilename} (${report.resumeStatus})</p>
       <ul>
         <li><strong>Total jobs applied today:</strong> ${totalToday} (Naukri: ${naukriApplied.length}, LinkedIn: ${linkedinApplied.length})</li>
@@ -233,16 +236,29 @@ export async function sendRunReport(
           : ""
       }
 
-      <table cellpadding="0" cellspacing="0" style="margin-top:28px;border-top:2px solid #0f172a;padding-top:14px;width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <table cellpadding="0" cellspacing="0" style="margin-top:30px;border-top:2px solid #0f172a;width:100%;background:#f8fafc;border-radius:0 0 8px 8px;">
         <tr>
-          <td style="padding-top:12px;">
-            <div style="font-size:15px;font-weight:700;color:#0f172a;">Sanjeev Kumar Singh</div>
-            <div style="font-size:13px;color:#475569;margin-bottom:8px;">Cloud &amp; DevSecOps Engineer &middot; Creator of Naukri &amp; LinkedIn Career Automation</div>
-            <div>
-              <a href="https://github.com/sanjiivsingh" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:5px 11px;border-radius:4px;font-size:12px;margin-right:6px;">Follow on GitHub</a>
-              <a href="https://www.linkedin.com/in/sanjiivsingh/" style="display:inline-block;background:#0a66c2;color:#ffffff;text-decoration:none;padding:5px 11px;border-radius:4px;font-size:12px;margin-right:6px;">Connect on LinkedIn</a>
-              <a href="https://github.com/sanjiivsingh/naukri-career-automation" style="display:inline-block;background:#f1f5f9;color:#0f172a;text-decoration:none;padding:5px 11px;border-radius:4px;font-size:12px;border:1px solid #cbd5e1;">Star Project Repo</a>
-            </div>
+          <td style="padding:16px 18px;">
+            <table cellpadding="0" cellspacing="0">
+              <tr>
+                <td style="vertical-align:top;padding-right:14px;">
+                  <div style="width:44px;height:44px;line-height:44px;text-align:center;font-size:24px;background:#0f172a;border-radius:10px;">👨‍💻</div>
+                </td>
+                <td style="vertical-align:top;">
+                  <div style="font-family:'Georgia','Times New Roman',serif;font-style:italic;font-size:19px;font-weight:700;color:#0f172a;letter-spacing:0.3px;">
+                    Sanjeev Kumar Singh
+                  </div>
+                  <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:12px;color:#475569;margin:2px 0 10px;">
+                    Cloud &amp; DevSecOps Engineer &bull; Creator of ApplyFlow
+                  </div>
+                  <div>
+                    <a href="https://github.com/sanjiivsingh" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:5px 12px;border-radius:5px;font-size:12px;font-weight:600;margin-right:6px;">GitHub</a>
+                    <a href="https://www.linkedin.com/in/sanjiivsingh/" style="display:inline-block;background:#0a66c2;color:#ffffff;text-decoration:none;padding:5px 12px;border-radius:5px;font-size:12px;font-weight:600;margin-right:6px;">LinkedIn</a>
+                    <a href="https://github.com/sanjiivsingh/applyflow" style="display:inline-block;background:#ffffff;color:#0f172a;text-decoration:none;padding:5px 12px;border-radius:5px;font-size:12px;font-weight:600;border:1px solid #cbd5e1;">⭐ ApplyFlow Repo</a>
+                  </div>
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
       </table>

@@ -69,9 +69,9 @@ function getDefaultStateDir(): string {
   if (process.platform === "win32") {
     const base =
       process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    return path.join(base, "naukri-career-automation");
+    return path.join(base, "applyflow");
   }
-  return path.join(os.homedir(), ".local", "state", "naukri-career-automation");
+  return path.join(os.homedir(), ".local", "state", "applyflow");
 }
 
 export function loadConfig(): AppConfig {
@@ -132,7 +132,7 @@ export function loadConfig(): AppConfig {
     resendApiKey: process.env.RESEND_API_KEY?.trim() ?? "",
     resendFrom:
       process.env.RESEND_FROM?.trim() ||
-      "Career Automation <onboarding@resend.dev>",
+      "ApplyFlow <onboarding@resend.dev>",
     smtpHost: process.env.SMTP_HOST?.trim() || "smtp.gmail.com",
     smtpPort: parsePositiveInt(process.env.SMTP_PORT, 465),
     smtpUser: process.env.SMTP_USER?.trim() || reportEmail,

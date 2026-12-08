@@ -4,8 +4,8 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const MAC_PLIST_LABEL = "com.naukri-career-automation";
-const LEGACY_MAC_LABELS: string[] = [];
+const MAC_PLIST_LABEL = "com.applyflow";
+const LEGACY_MAC_LABELS: string[] = ["com.naukri-career-automation"];
 
 function getMacPlistPath(label = MAC_PLIST_LABEL): string {
   return path.join(os.homedir(), "Library", "LaunchAgents", `${label}.plist`);
@@ -99,10 +99,10 @@ export async function enableSchedule(
     </array>
 
     <key>StandardOutPath</key>
-    <string>${path.join(logDir, "naukri-career-automation.log")}</string>
+    <string>${path.join(logDir, "applyflow.log")}</string>
 
     <key>StandardErrorPath</key>
-    <string>${path.join(logDir, "naukri-career-automation-error.log")}</string>
+    <string>${path.join(logDir, "applyflow-error.log")}</string>
 </dict>
 </plist>
 `;
@@ -123,7 +123,7 @@ export async function enableSchedule(
       "/Create",
       "/F",
       "/TN",
-      "NaukriCareerAutomation-AM",
+      "ApplyFlow-AM",
       "/SC",
       "DAILY",
       "/ST",
@@ -135,7 +135,7 @@ export async function enableSchedule(
       "/Create",
       "/F",
       "/TN",
-      "NaukriCareerAutomation-PM",
+      "ApplyFlow-PM",
       "/SC",
       "DAILY",
       "/ST",
@@ -143,17 +143,17 @@ export async function enableSchedule(
       "/TR",
       `"${runnerPath}"`,
     ]);
-    return "Windows Task Scheduler tasks created (NaukriCareerAutomation-AM at 09:00, PM at 21:00).";
+    return "Windows Task Scheduler tasks created (ApplyFlow-AM at 09:00, PM at 21:00).";
   }
 
   // Linux crontab fallback
   const existing = runQuiet("crontab", ["-l"]).stdout;
   const filtered = existing
     .split("\n")
-    .filter((line) => line.trim() && !line.includes("naukri-career-automation"));
+    .filter((line) => line.trim() && !line.includes("applyflow"));
   const logPath = path.join(stateDir, "automation.log");
   filtered.push(
-    `0 9,21 * * * cd "${projectDir}" && npm start >> "${logPath}" 2>&1 # naukri-career-automation`,
+    `0 9,21 * * * cd "${projectDir}" && npm start >> "${logPath}" 2>&1 # applyflow`,
   );
   execFileSync("crontab", ["-"], { input: `${filtered.join("\n")}\n` });
   return "Linux crontab updated (runs twice daily at 09:00 and 21:00).";
@@ -171,8 +171,8 @@ export async function disableSchedule(): Promise<string> {
   }
 
   if (process.platform === "win32") {
-    runQuiet("schtasks", ["/Delete", "/F", "/TN", "NaukriCareerAutomation-AM"]);
-    runQuiet("schtasks", ["/Delete", "/F", "/TN", "NaukriCareerAutomation-PM"]);
+    runQuiet("schtasks", ["/Delete", "/F", "/TN", "ApplyFlow-AM"]);
+    runQuiet("schtasks", ["/Delete", "/F", "/TN", "ApplyFlow-PM"]);
     return "Windows scheduled tasks removed.";
   }
 
@@ -180,7 +180,7 @@ export async function disableSchedule(): Promise<string> {
   if (existing) {
     const filtered = existing
       .split("\n")
-      .filter((line) => line.trim() && !line.includes("naukri-career-automation"));
+      .filter((line) => line.trim() && !line.includes("applyflow"));
     execFileSync("crontab", ["-"], {
       input: filtered.length ? `${filtered.join("\n")}\n` : "",
     });
@@ -194,10 +194,10 @@ export function isScheduleActive(): boolean {
     return res.stdout.includes(MAC_PLIST_LABEL);
   }
   if (process.platform === "win32") {
-    return runQuiet("schtasks", ["/Query", "/TN", "NaukriCareerAutomation-AM"]).ok;
+    return runQuiet("schtasks", ["/Query", "/TN", "ApplyFlow-AM"]).ok;
   }
   const res = runQuiet("crontab", ["-l"]);
-  return res.stdout.includes("naukri-career-automation");
+  return res.stdout.includes("applyflow");
 }
 
 export async function removePauseFlag(stateDir: string): Promise<void> {

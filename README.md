@@ -1,6 +1,6 @@
-# Naukri & LinkedIn Career Automation
+# ApplyFlow — Automated Naukri & LinkedIn Job Assistant
 
-Cross-platform (**macOS, Windows, Linux**) automation that refreshes your Naukri resume daily, parses your skills from your PDF resume, applies to matching jobs **twice a day** (`09:00` & `21:00`) on **Naukri** and **LinkedIn**, and emails you a summary report—all in a minimized browser window that never steals focus.
+Cross-platform (**macOS, Windows, Linux**) automation that refreshes your Naukri resume daily, parses your skills from your PDF resume, applies to matching jobs **twice a day** (`09:00` & `21:00`) on **Naukri** and **LinkedIn**, analyzes live market trends, and emails you a daily digest—all in a minimized browser window that never steals focus.
 
 > See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for architecture details, scoring logic, and safety guards.
 
@@ -15,8 +15,8 @@ Install **Node.js 22+** (which includes `npm`) and **Git**:
 
 ### Step 2: Clone & Install Dependencies
 ```bash
-git clone https://github.com/sanjiivsingh/naukri-career-automation.git
-cd naukri-career-automation
+git clone https://github.com/sanjiivsingh/applyflow.git
+cd applyflow
 npm install
 ```
 
@@ -37,8 +37,8 @@ The wizard will ask you for:
 3. **Job Keywords, Locations, & Years of Experience** (press Enter to accept defaults).
 4. **Playwright Chromium** installation (confirm `Y`).
 5. **Automatic OS Schedule**: Registers a twice-daily background job (`09:00` and `21:00`) for your OS:
-   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.naukri-career-automation.plist`)
-   - **Windows**: Task Scheduler (`NaukriCareerAutomation-AM` & `NaukriCareerAutomation-PM`)
+   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.applyflow.plist`)
+   - **Windows**: Task Scheduler (`ApplyFlow-AM` & `ApplyFlow-PM`)
    - **Linux**: User `crontab`
 
 ### Step 5: One-Time LinkedIn Login (Optional)
