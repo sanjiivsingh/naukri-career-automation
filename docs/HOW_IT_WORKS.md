@@ -1,12 +1,12 @@
-# How ApplyFlow Works
+# How Naukri Career Automation Works
 
 ## 1. Twice-Daily Cross-Platform Execution (`src/scheduler.ts` + `src/cli.ts`)
 
 1. `npm run setup` configures `.env` and registers a native OS schedule for **09:00 (AM)** and **21:00 (PM)**:
-   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.applyflow.plist`)
-   - **Windows**: Task Scheduler (`ApplyFlow-AM` & `ApplyFlow-PM`)
+   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.naukri-career-automation.plist`)
+   - **Windows**: Task Scheduler (`NaukriCareerAutomation-AM` & `NaukriCareerAutomation-PM`)
    - **Linux**: User `crontab`
-2. Each run checks `~/.local/state/applyflow` (or `%LOCALAPPDATA%\applyflow` on Windows) for:
+2. Each run checks `~/.local/state/naukri-career-automation` (or `%LOCALAPPDATA%\naukri-career-automation` on Windows) for:
    - `PAUSED` flag -> exits `0` immediately if stopped.
    - Daily resume marker (`resume-YYYY-MM-DD.success`) -> uploads resume once per day.
    - Slot markers (`apply-YYYY-MM-DD-am.success` / `pm`, `linkedin-YYYY-MM-DD-am.success` / `pm`) -> runs job applications twice daily (AM & PM) while respecting daily caps.

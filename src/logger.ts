@@ -1,14 +1,14 @@
 export function log(message: string): void {
   const ts = new Date().toISOString();
-  console.log(`[applyflow ${ts}] ${message}`);
+  console.log(`[naukri-career-automation ${ts}] ${message}`);
 }
 
 export function logWarn(message: string): void {
   const ts = new Date().toISOString();
-  console.warn(`[applyflow ${ts}] WARN: ${message}`);
+  console.warn(`[naukri-career-automation ${ts}] WARN: ${message}`);
 }
 
 export function logError(message: string): void {
   const ts = new Date().toISOString();
-  console.error(`[applyflow ${ts}] ERROR: ${message}`);
+  console.error(`[naukri-career-automation ${ts}] ERROR: ${message}`);
 }

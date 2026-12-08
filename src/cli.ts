@@ -41,7 +41,7 @@ async function runSetup(): Promise<void> {
   const existing = parseEnvFile(existingRaw);
 
   const rl = readline.createInterface({ input, output });
-  console.log("\n=== ApplyFlow Setup Wizard ===\n");
+  console.log("\n=== Naukri Career Automation Setup Wizard ===\n");
   console.log("Press Enter to keep the [current/default] value shown in brackets.\n");
 
   try {
@@ -159,7 +159,7 @@ async function runSetup(): Promise<void> {
       `LINKEDIN_MAX_APPLIES_PER_DAY=${existing.LINKEDIN_MAX_APPLIES_PER_DAY ?? "5"}`,
       `REPORT_EMAIL=${reportEmail}`,
       `RESEND_API_KEY=${resendApiKey}`,
-      `RESEND_FROM=${existing.RESEND_FROM ?? "ApplyFlow <onboarding@resend.dev>"}`,
+      `RESEND_FROM=${existing.RESEND_FROM ?? "Naukri Career Automation <onboarding@resend.dev>"}`,
       `SMTP_HOST=${smtpHost}`,
       `SMTP_PORT=${smtpPort}`,
       `SMTP_USER=${existing.SMTP_USER || reportEmail}`,
@@ -205,7 +205,7 @@ async function runStop(): Promise<void> {
     "utf8",
   );
   const msg = await disableSchedule();
-  console.log("ApplyFlow STOPPED.");
+  console.log("Naukri Career Automation STOPPED.");
   console.log(`- Pause flag created in ${config.stateDir}`);
   console.log(`- ${msg}`);
   console.log("Run 'npm run resume-schedule' anytime to re-enable.");
@@ -216,7 +216,7 @@ async function runResumeSchedule(): Promise<void> {
   await ensureStateDir(config.stateDir);
   await removePauseFlag(config.stateDir);
   const msg = await enableSchedule(process.cwd(), config.stateDir);
-  console.log("ApplyFlow ENABLED.");
+  console.log("Naukri Career Automation ENABLED.");
   console.log(`- ${msg}`);
   console.log("Check status anytime with: npm run status");
 }
@@ -241,7 +241,7 @@ async function runStatus(): Promise<void> {
     /\.pdf$/i.test(f),
   );
 
-  console.log(`=== ApplyFlow Status (${today} | ${process.platform}) ===`);
+  console.log(`=== Naukri Career Automation Status (${today} | ${process.platform}) ===`);
   console.log(`State          : ${paused ? "PAUSED" : "ACTIVE"}`);
   console.log(`Scheduler      : ${scheduled ? "ACTIVE (09:00 & 21:00)" : "NOT SCHEDULED"}`);
   console.log(`Resume Today   : ${resumeDone ? "DONE" : "PENDING"}`);
