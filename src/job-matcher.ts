@@ -11,9 +11,18 @@ export interface JobListing {
   url: string;
 }
 
+export interface ScoreBreakdown {
+  skillsPct: number;
+  rolePct: number;
+  experiencePct: number;
+  locationPct: number;
+  freshnessPct: number;
+}
+
 export interface JobMatchResult {
   eligible: boolean;
   score: number;
+  breakdown: ScoreBreakdown;
   matchedSkills: string[];
   missingSkills: string[];
   improvementTip: string;
@@ -95,10 +104,19 @@ export function scoreJobMatch(
 ): JobMatchResult {
   const maxDays = options.jobFreshnessDays ?? 15;
   const postedDays = parsePostedDays(job.postedAgeText ?? job.snippet);
+  const zeroBreakdown: ScoreBreakdown = {
+    skillsPct: 0,
+    rolePct: 0,
+    experiencePct: 0,
+    locationPct: 0,
+    freshnessPct: 0,
+  };
+
   if (postedDays !== null && postedDays > maxDays) {
     return {
       eligible: false,
       score: 0,
+      breakdown: zeroBreakdown,
       matchedSkills: [],
       missingSkills: [],
       improvementTip: "Skipped (older than freshness window)",
@@ -110,6 +128,7 @@ export function scoreJobMatch(
     return {
       eligible: false,
       score: 0,
+      breakdown: zeroBreakdown,
       matchedSkills: [],
       missingSkills: [],
       improvementTip: "Excluded non-target role",
@@ -123,6 +142,7 @@ export function scoreJobMatch(
       return {
         eligible: false,
         score: 0,
+        breakdown: zeroBreakdown,
         matchedSkills: [],
         missingSkills: [],
         improvementTip: "Too junior for profile",
@@ -133,6 +153,7 @@ export function scoreJobMatch(
       return {
         eligible: false,
         score: 0,
+        breakdown: zeroBreakdown,
         matchedSkills: [],
         missingSkills: [],
         improvementTip: "Experience requirement exceeds profile",
@@ -148,60 +169,77 @@ export function scoreJobMatch(
   const matchedSkills = jobSkills.filter((s) => resumeSkillSet.has(s));
   const missingSkills = jobSkills.filter((s) => !resumeSkillSet.has(s));
 
-  // 1. Skills Overlap (45 pts)
-  let skillsScore = 0;
-  if (jobSkills.length > 0) {
-    skillsScore = Math.round((matchedSkills.length / jobSkills.length) * 45);
-  } else {
-    skillsScore = 10; // Neutral baseline when listing has no extracted skill tags
-  }
+  // 1. Skills Overlap (40 pts)
+  const skillsPct =
+    jobSkills.length > 0 ? Math.round((matchedSkills.length / jobSkills.length) * 100) : 25;
+  const skillsScore = Math.round((skillsPct / 100) * 40);
 
   // 2. Role / Title Fit (25 pts)
-  let titleScore = 0;
+  let rolePct = 0;
   if (CORE_ROLE_PATTERN.test(job.title)) {
-    titleScore = 25;
+    rolePct = 100;
   } else if (profile.roleTerms.some((term) => job.title.toLowerCase().includes(term))) {
-    titleScore = 22;
+    rolePct = 88;
   } else if (/\b(cloud|security|linux|automation|infra)\b/i.test(job.title)) {
-    titleScore = 12;
+    rolePct = 48;
   }
+  const titleScore = Math.round((rolePct / 100) * 25);
 
-  // 3. Experience Fit (20 pts)
-  let expScore = 12; // Neutral if not listed
+  // 3. Experience Fit (15 pts)
+  let experiencePct = 60;
   if (expRange) {
     if (options.experienceYears >= expRange.min && options.experienceYears <= expRange.max) {
-      expScore = 20;
+      experiencePct = 100;
     } else if (
       options.experienceYears >= expRange.min - 1 &&
       options.experienceYears <= expRange.max + 1
     ) {
-      expScore = 14;
+      experiencePct = 70;
     } else {
-      expScore = 6;
+      experiencePct = 30;
     }
   }
+  const expScore = Math.round((experiencePct / 100) * 15);
 
   // 4. Location Fit (10 pts)
-  let locationScore = 5;
+  let locationPct = 40;
   const locLower = job.location.toLowerCase();
   const prefLocs = (options.preferredLocations ?? []).map((l) => l.toLowerCase());
   if (
     /remote|hybrid|anywhere/i.test(locLower) ||
     prefLocs.some((pref) => locLower.includes(pref))
   ) {
-    locationScore = 10;
+    locationPct = 100;
   }
+  const locationScore = Math.round((locationPct / 100) * 10);
 
-  const score = Math.min(100, skillsScore + titleScore + expScore + locationScore);
+  // 5. Freshness (10 pts)
+  let freshnessPct = 70;
+  if (postedDays !== null) {
+    freshnessPct = postedDays <= 2 ? 100 : postedDays <= 7 ? 80 : 60;
+  }
+  const freshnessScore = Math.round((freshnessPct / 100) * 10);
+
+  const score = Math.min(
+    100,
+    skillsScore + titleScore + expScore + locationScore + freshnessScore,
+  );
+  const breakdown: ScoreBreakdown = {
+    skillsPct,
+    rolePct,
+    experiencePct,
+    locationPct,
+    freshnessPct,
+  };
 
   const tips: string[] = [];
   if (missingSkills.length > 0) {
     tips.push(`Add skills: ${missingSkills.slice(0, 4).join(", ")}`);
   }
-  if (titleScore < 25) {
+  if (rolePct < 100) {
     tips.push("Align headline/summary with job title");
   }
-  if (expScore < 20 && expRange) {
+  if (experiencePct < 100 && expRange) {
     tips.push(`Highlight ${expRange.min}-${expRange.max} yrs relevant work`);
   }
   const improvementTip =
@@ -211,6 +249,7 @@ export function scoreJobMatch(
     return {
       eligible: false,
       score,
+      breakdown,
       matchedSkills,
       missingSkills,
       improvementTip,
@@ -221,9 +260,10 @@ export function scoreJobMatch(
   return {
     eligible: true,
     score,
+    breakdown,
     matchedSkills,
     missingSkills,
     improvementTip,
-    reason: `ATS score ${score}/100 (skills ${skillsScore}/45, role ${titleScore}/25, exp ${expScore}/20, loc ${locationScore}/10)`,
+    reason: `ATS score ${score}/100 (skills ${skillsPct}%, role ${rolePct}%, exp ${experiencePct}%, loc ${locationPct}%, fresh ${freshnessPct}%)`,
   };
 }

@@ -1,19 +1,25 @@
 {
   "name": "naukri-career-automation",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "license": "MIT",
-  "private": true,
+  "author": "Sanjeev Singh (https://github.com/sanjiivsingh)",
+  "private": false,
   "type": "module",
-  "description": "Naukri Career Automation — Cross-platform Naukri & LinkedIn resume updater and resume-matched job auto-apply assistant",
+  "bin": {
+    "carauto": "dist/cli/carauto.cjs"
+  },
+  "description": "CARAuto — Cross-platform Naukri & LinkedIn resume updater and resume-matched job auto-apply assistant",
   "scripts": {
-    "setup": "tsx src/cli.ts setup",
+    "build": "esbuild src/cli/carauto.ts --bundle --platform=node --format=cjs --outfile=dist/cli/carauto.cjs --external:playwright --external:playwright-core --external:unpdf",
+    "carauto": "tsx src/cli/carauto.ts",
+    "setup": "tsx src/cli/carauto.ts setup",
     "start": "tsx src/index.ts",
     "dry-run": "tsx src/index.ts --dry-run --visible",
     "linkedin:login": "tsx src/linkedin-login.ts",
-    "status": "tsx src/cli.ts status",
-    "verify": "tsx src/cli.ts verify",
-    "stop": "tsx src/cli.ts stop",
-    "resume-schedule": "tsx src/cli.ts resume",
+    "status": "tsx src/cli/carauto.ts status",
+    "verify": "tsx src/cli/carauto.ts verify",
+    "stop": "tsx src/cli/carauto.ts stop",
+    "resume-schedule": "tsx src/cli/carauto.ts resume",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },

@@ -1,0 +1,380 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import readline from "node:readline/promises";
+import { stdin as input, stdout as output } from "node:process";
+import { chromium, type Browser, type Page } from "playwright";
+import { runAutoApply } from "../apply-jobs.js";
+import {
+  login,
+  MINIMIZED_BROWSER_ARGS,
+  minimizeBrowserWindow,
+  saveDiagnostics,
+} from "../browser.js";
+import { loadConfig, type AppConfig } from "../config.js";
+import { runLinkedInAutomation } from "../linkedin.js";
+import { log, logError, logWarn } from "../logger.js";
+import { sendRunReport } from "../mailer.js";
+import { ProfileManager } from "../profile/profile-manager.js";
+import { makeField, type CandidateProfile } from "../profile/profile-schema.js";
+import { parseResumePdf } from "../resume-parser.js";
+import {
+  detectNaukriNoticePeriodDays,
+  listValidResumePdfs,
+  renameResumeFromNaukriProfileIfNeeded,
+  resolveAndValidateResume,
+  updateResumeOnNaukri,
+} from "../resume.js";
+import { CredentialManager } from "../security/credential-manager.js";
+import {
+  getAllJobsForDate,
+  getAppliedJobsForDate,
+  getLocalDateString,
+  getRunSlot,
+  hasDailyMarker,
+  hasSlotMarker,
+  isAutomationPaused,
+  writeDailyMarker,
+  writeSlotMarker,
+} from "../state.js";
+import { migrateFromV2IfNeeded } from "../storage/migration-manager.js";
+import {
+  acquireProcessLock,
+  ensureAppPaths,
+  getAppPaths,
+} from "../storage/storage-manager.js";
+import { buildMarketInsights } from "../trends.js";
+
+export type AutomationMode = "semi" | "full";
+
+export interface RunOptions {
+  mode: AutomationMode;
+  dryRun?: boolean;
+  sendReport?: boolean;
+  refreshResumeOnly?: boolean;
+}
+
+function pickResumeDir(appResumeDir: string): string {
+  const localRepoResume = path.resolve("resume");
+  if (existsSync(localRepoResume)) {
+    return localRepoResume;
+  }
+  return appResumeDir;
+}
+
+async function hydrateConfigFromStores(
+  base: AppConfig,
+  profile: CandidateProfile,
+  creds: CredentialManager,
+  pathsStateDir: string,
+): Promise<AppConfig> {
+  const username = (await creds.getSecret("NAUKRI_USERNAME")) ?? base.username;
+  const password = (await creds.getSecret("NAUKRI_PASSWORD")) ?? base.password;
+  const resendApiKey = (await creds.getSecret("RESEND_API_KEY")) ?? base.resendApiKey;
+  const smtpPass = (await creds.getSecret("SMTP_PASS")) ?? base.smtpPass;
+  const reportEmail = (await creds.getSecret("REPORT_EMAIL")) ?? base.reportEmail;
+
+  return {
+    ...base,
+    username,
+    password,
+    resendApiKey,
+    smtpPass,
+    reportEmail,
+    stateDir: pathsStateDir,
+    jobKeywords:
+      profile.targetRoles.value && profile.targetRoles.value.length > 0
+        ? profile.targetRoles.value
+        : base.jobKeywords,
+    jobLocations:
+      profile.preferredLocations.value && profile.preferredLocations.value.length > 0
+        ? profile.preferredLocations.value
+        : base.jobLocations,
+    experienceYears:
+      profile.relevantExperienceYears.value ?? base.experienceYears,
+    totalExperienceYears:
+      profile.totalExperienceYears.value ?? base.totalExperienceYears,
+    noticePeriodDays:
+      profile.noticePeriodDays.value ?? base.noticePeriodDays,
+    currentCtc: profile.currentCtc.value ?? base.currentCtc,
+    expectedCtc: profile.expectedCtc.value ?? base.expectedCtc,
+    currentLocation: profile.currentLocation.value ?? base.currentLocation,
+    highestQualification:
+      profile.highestQualification.value ?? base.highestQualification,
+    willingToRelocate:
+      profile.willingToRelocate.value ?? base.willingToRelocate,
+    holdingOffer: profile.holdingOffer.value ?? base.holdingOffer,
+    minMatchScore: profile.automation.minMatchScore || base.minMatchScore,
+    jobFreshnessDays: profile.automation.maxFreshnessDays || base.jobFreshnessDays,
+    maxAppliesPerDay: profile.automation.naukriDailyCap || base.maxAppliesPerDay,
+    linkedinMaxAppliesPerDay:
+      profile.automation.linkedinDailyCap || base.linkedinMaxAppliesPerDay,
+  };
+}
+
+export async function executeAutomationRun(options: RunOptions): Promise<void> {
+  const paths = await ensureAppPaths(getAppPaths());
+  await migrateFromV2IfNeeded(paths);
+
+  const lock = await acquireProcessLock(paths.state);
+  try {
+    const baseConfig = loadConfig();
+    if (options.dryRun) baseConfig.dryRun = true;
+
+    const profileManager = new ProfileManager(paths.profile);
+    let profileData = await profileManager.load();
+    const creds = new CredentialManager(paths.config);
+    const config = await hydrateConfigFromStores(
+      baseConfig,
+      profileData,
+      creds,
+      paths.state,
+    );
+
+    const resumeDir = pickResumeDir(paths.resume);
+
+    if (!config.automationEnabled) {
+      log("Automation disabled (AUTOMATION_ENABLED=false). Exiting cleanly.");
+      return;
+    }
+
+    if (options.mode === "full" && (await isAutomationPaused(config.stateDir))) {
+      log("CARAuto is PAUSED. Run 'carauto resume' to re-enable.");
+      return;
+    }
+
+    if (!config.username || !config.password) {
+      throw new Error("Naukri credentials not configured. Run 'carauto setup' first.");
+    }
+
+    const today = getLocalDateString();
+    const slot = getRunSlot();
+    const fallbackRole = config.jobKeywords[0] ?? "DevOps";
+
+    let selectPdfCallback: ((candidates: string[]) => Promise<string>) | undefined;
+    let rl: readline.Interface | undefined;
+
+    if (options.mode === "semi") {
+      rl = readline.createInterface({ input, output });
+      selectPdfCallback = async (candidates: string[]) => {
+        console.log("\nMultiple valid resume PDFs found:");
+        candidates.forEach((name, i) => console.log(`  [${i + 1}] ${name}`));
+        const choice = (
+          await rl!.question(`Select resume [1-${candidates.length}] (default 1): `)
+        ).trim();
+        const idx = Math.max(
+          0,
+          Math.min(candidates.length - 1, (Number(choice) || 1) - 1),
+        );
+        return candidates[idx];
+      };
+    }
+
+    let resume = await resolveAndValidateResume(
+      resumeDir,
+      config.maxResumeKb,
+      fallbackRole,
+      {
+        preferredFilename: profileData.selectedResumePath.value
+          ? path.basename(profileData.selectedResumePath.value)
+          : undefined,
+        selectPdf: selectPdfCallback,
+      },
+    );
+
+    const parsedResume = await parseResumePdf(resume.resumePath, fallbackRole);
+    profileData = profileManager.enrichFromResume(profileData, parsedResume);
+    profileData.selectedResumePath = makeField(resume.resumePath, "CONFIRMED", 1);
+
+    if (options.mode === "semi" && rl) {
+      console.log(`\nMode: SEMI-AUTOMATION | Resume: ${resume.filename}`);
+      console.log(
+        `Detected: ${profileData.firstName.value ?? ""} ${profileData.lastName.value ?? ""} | ` +
+          `Role: ${profileData.currentRole.value ?? fallbackRole} | Skills: ${parsedResume.skills.length}`,
+      );
+      const rolesInput = (
+        await rl.question(`Target roles [${config.jobKeywords.join(", ")}]: `)
+      ).trim();
+      if (rolesInput) {
+        config.jobKeywords = rolesInput.split(",").map((s) => s.trim()).filter(Boolean);
+        profileData.targetRoles = makeField(config.jobKeywords, "CONFIRMED", 1);
+      }
+
+      const locInput = (
+        await rl.question(`Preferred locations [${config.jobLocations.join(", ")}]: `)
+      ).trim();
+      if (locInput) {
+        config.jobLocations = locInput.split(",").map((s) => s.trim()).filter(Boolean);
+        profileData.preferredLocations = makeField(config.jobLocations, "CONFIRMED", 1);
+      }
+      rl.close();
+      rl = undefined;
+    }
+
+    await profileManager.save(profileData);
+
+    const resumeDoneToday = await hasDailyMarker(config.stateDir, "resume", today);
+    const applyDoneThisSlot = await hasSlotMarker(config.stateDir, "apply", today, slot);
+    const linkedinDoneThisSlot = await hasSlotMarker(
+      config.stateDir,
+      "linkedin",
+      today,
+      slot,
+    );
+
+    if (
+      !options.refreshResumeOnly &&
+      options.mode === "full" &&
+      (!config.resumeUpdateEnabled || resumeDoneToday) &&
+      (!config.autoApplyEnabled || applyDoneThisSlot) &&
+      (!config.linkedinEnabled || linkedinDoneThisSlot)
+    ) {
+      log(`All enabled tasks already completed for ${today} (${slot.toUpperCase()} slot).`);
+      return;
+    }
+
+    let resumeStatus = resumeDoneToday ? "Already updated earlier today" : "Skipped";
+    let naukriAppliedThisRun = 0;
+    let linkedinAppliedThisRun = 0;
+    const runErrors: string[] = [];
+
+    const needsNaukri =
+      options.refreshResumeOnly ||
+      (config.resumeUpdateEnabled && !resumeDoneToday) ||
+      (config.autoApplyEnabled && (!applyDoneThisSlot || options.mode === "semi"));
+
+    if (needsNaukri) {
+      let browser: Browser | undefined;
+      let page: Page | undefined;
+
+      try {
+        browser = await chromium.launch({
+          headless: config.headless,
+          args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
+        });
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 1000 },
+        });
+        page = await context.newPage();
+        page.setDefaultTimeout(15000);
+
+        if (!config.headless && config.minimized) {
+          await minimizeBrowserWindow(context, page);
+        }
+
+        await login(page, config);
+
+        if (resume.usedFallbackName) {
+          resume = await renameResumeFromNaukriProfileIfNeeded(
+            page,
+            resume,
+            fallbackRole,
+          );
+        }
+
+        if (options.refreshResumeOnly || (config.resumeUpdateEnabled && !resumeDoneToday)) {
+          await updateResumeOnNaukri(page, resume);
+          if (!process.env.NOTICE_PERIOD_DAYS) {
+            const detectedNotice = await detectNaukriNoticePeriodDays(page);
+            if (detectedNotice !== null) {
+              config.noticePeriodDays = detectedNotice;
+              log(`Detected Naukri profile notice period: ${detectedNotice} days.`);
+            }
+          }
+          if (!config.dryRun) {
+            await writeDailyMarker(config.stateDir, "resume", today);
+          }
+          resumeStatus = "Updated successfully";
+        }
+
+        if (!options.refreshResumeOnly && config.autoApplyEnabled && (!applyDoneThisSlot || options.mode === "semi")) {
+          const summary = await runAutoApply(context, page, parsedResume, config);
+          naukriAppliedThisRun = summary.applied;
+          log(
+            `Naukri summary: searched=${summary.searched}, eligible=${summary.eligible}, ` +
+              `applied=${summary.applied}, skippedExternal=${summary.skippedExternal}, ` +
+              `skippedQuestionnaire=${summary.skippedQuestionnaire}, failed=${summary.failed}`,
+          );
+          if (!config.dryRun) {
+            await writeSlotMarker(config.stateDir, "apply", today, slot);
+          }
+        }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        runErrors.push(`Naukri: ${msg}`);
+        await saveDiagnostics(paths.logs, page, error, {
+          resumeFilename: resume.filename,
+        });
+        logError(msg);
+        process.exitCode = 1;
+      } finally {
+        await browser?.close().catch(() => {});
+      }
+    }
+
+    if (
+      !options.refreshResumeOnly &&
+      config.linkedinEnabled &&
+      (!linkedinDoneThisSlot || options.mode === "semi") &&
+      process.exitCode !== 1
+    ) {
+      try {
+        const before = (await getAppliedJobsForDate(config.stateDir, today)).filter(
+          (j) => j.jobId.startsWith("li:"),
+        ).length;
+        await runLinkedInAutomation(resume, parsedResume, config);
+        const after = (await getAppliedJobsForDate(config.stateDir, today)).filter(
+          (j) => j.jobId.startsWith("li:"),
+        ).length;
+        linkedinAppliedThisRun = Math.max(0, after - before);
+        if (!config.dryRun) {
+          await writeSlotMarker(config.stateDir, "linkedin", today, slot);
+        }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        runErrors.push(`LinkedIn: ${msg}`);
+        logWarn(`LinkedIn automation warning: ${msg}`);
+      }
+    }
+
+    if (!config.dryRun && !options.refreshResumeOnly) {
+      const forceReport = Boolean(options.sendReport);
+      const emailSentToday = await hasDailyMarker(config.stateDir, "email", today);
+      if (forceReport || (slot === "pm" && !emailSentToday)) {
+        const appliedToday = await getAppliedJobsForDate(config.stateDir, today);
+        const allJobsToday = await getAllJobsForDate(config.stateDir, today);
+        const marketInsights = await buildMarketInsights(
+          config.stateDir,
+          parsedResume,
+          today,
+        );
+        const sent = await sendRunReport(config, {
+          date: today,
+          slot,
+          resumeFilename: resume.filename,
+          resumeStatus,
+          naukriAppliedThisRun,
+          linkedinAppliedThisRun,
+          appliedToday,
+          allJobsToday,
+          marketInsights,
+          errors: runErrors,
+        });
+        if (sent) {
+          await writeDailyMarker(config.stateDir, "email", today);
+        }
+      }
+    }
+  } finally {
+    await lock.release();
+  }
+}
+
+export async function listResumesForCli(): Promise<{
+  dir: string;
+  pdfs: Array<{ name: string; fullPath: string; sizeKb: number }>;
+}> {
+  const paths = await ensureAppPaths(getAppPaths());
+  const dir = pickResumeDir(paths.resume);
+  const pdfs = await listValidResumePdfs(dir, 500);
+  return { dir, pdfs };
+}

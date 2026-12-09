@@ -309,8 +309,6 @@ export async function runLinkedInAutomation(
       headless: config.headless,
       args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
       viewport: { width: 1440, height: 1000 },
-      permissions: ["geolocation"],
-      geolocation: { latitude: 28.4595, longitude: 77.0266 },
     });
 
     const page = context.pages()[0] ?? (await context.newPage());

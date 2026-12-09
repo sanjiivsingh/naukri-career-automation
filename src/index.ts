@@ -95,11 +95,6 @@ async function main(): Promise<void> {
       });
       const context = await browser.newContext({
         viewport: { width: 1440, height: 1000 },
-        permissions: ["geolocation"],
-        geolocation: { latitude: 28.4595, longitude: 77.0266 },
-      });
-      await context.grantPermissions(["geolocation"], {
-        origin: "https://www.naukri.com",
       });
       page = await context.newPage();
       page.setDefaultTimeout(15000);

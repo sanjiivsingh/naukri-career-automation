@@ -15,8 +15,6 @@ async function main(): Promise<void> {
   const context = await chromium.launchPersistentContext(profileDir, {
     headless: false,
     viewport: { width: 1440, height: 1000 },
-    permissions: ["geolocation"],
-    geolocation: { latitude: 28.4595, longitude: 77.0266 },
   });
 
   const page = context.pages()[0] ?? (await context.newPage());

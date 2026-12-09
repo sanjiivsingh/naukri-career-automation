@@ -493,10 +493,17 @@ async function processSingleJob(
 
     if (
       appliedIndicator ||
-      /successfully applied|you have applied|application submitted/i.test(bodyText) ||
-      applyResp?.status() === 200
+      /successfully applied|you have applied|application submitted/i.test(bodyText)
     ) {
-      return { status: "applied", reason: "Application submitted on Naukri" };
+      return { status: "applied", reason: "UI confirmation verified on Naukri" };
+    }
+
+    if (applyResp?.status() === 200) {
+      return {
+        status: "verification_pending",
+        reason:
+          "Apply request returned HTTP 200 but visible UI confirmation was not detected; not retrying to prevent duplicate submission",
+      };
     }
 
     return {

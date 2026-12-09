@@ -35,10 +35,15 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Verify Chromium install and cross-platform CLI
+      - name: Build bundle
+        run: npm run build
+
+      - name: Verify carauto CLI and Chromium
         run: |
-          npm run verify -- --ci --install-browser
-          npm run status
+          node dist/cli/carauto.cjs --version
+          node dist/cli/carauto.cjs --about
+          node dist/cli/carauto.cjs verify --ci --install-browser
+          node dist/cli/carauto.cjs status
 
       - name: Verify Windows Task Scheduler integration
         if: runner.os == 'Windows'

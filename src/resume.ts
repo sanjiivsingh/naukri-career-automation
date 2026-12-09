@@ -1,8 +1,9 @@
-import { access, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { access, readFile, readdir, rename, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright";
 import { checkSecurityChallenge, firstVisible } from "./browser.js";
-import { log, logWarn } from "./logger.js";
+import { log } from "./logger.js";
 import { parseResumePdf } from "./resume-parser.js";
 import { getLocalDateString } from "./state.js";
 
@@ -13,6 +14,11 @@ export interface ResolvedResume {
   usedFallbackName: boolean;
 }
 
+export interface ResolveResumeOptions {
+  preferredFilename?: string;
+  selectPdf?: (candidates: string[]) => Promise<string>;
+}
+
 function sanitizePart(value: string): string {
   return value
     .trim()
@@ -20,44 +26,79 @@ function sanitizePart(value: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-export async function resolveAndValidateResume(
+export async function listValidResumePdfs(
   resumeDir: string,
   maxResumeKb: number,
-  fallbackRole = "DevOps",
-): Promise<ResolvedResume> {
+): Promise<Array<{ name: string; fullPath: string; sizeKb: number }>> {
+  if (!existsSync(resumeDir)) return [];
   const entries = await readdir(resumeDir, { withFileTypes: true });
   const pdfFiles = entries.filter(
     (entry) => entry.isFile() && /\.pdf$/i.test(entry.name),
   );
 
-  if (pdfFiles.length === 0) {
+  const valid: Array<{ name: string; fullPath: string; sizeKb: number }> = [];
+  for (const entry of pdfFiles) {
+    const fullPath = path.join(resumeDir, entry.name);
+    const fileStat = await stat(fullPath);
+    if (!fileStat.isFile() || fileStat.size === 0) continue;
+    if (fileStat.size > maxResumeKb * 1024) continue;
+    const head = await readFile(fullPath).catch(() => null);
+    if (!head || head.subarray(0, 5).toString("ascii") !== "%PDF-") continue;
+    valid.push({
+      name: entry.name,
+      fullPath,
+      sizeKb: Number((fileStat.size / 1024).toFixed(1)),
+    });
+  }
+  return valid;
+}
+
+export async function resolveAndValidateResume(
+  resumeDir: string,
+  maxResumeKb: number,
+  fallbackRole = "DevOps",
+  options: ResolveResumeOptions = {},
+): Promise<ResolvedResume> {
+  if (!existsSync(resumeDir)) {
     throw new Error(
-      `No PDF found in resume folder (${resumeDir}). Put ONLY your single resume PDF in resume/.`,
+      `Resume folder not found: ${resumeDir}. Place your resume PDF in this folder.`,
     );
   }
 
-  let selectedFilename = pdfFiles[0].name;
+  const entries = await readdir(resumeDir, { withFileTypes: true });
+  const allPdfs = entries.filter(
+    (entry) => entry.isFile() && /\.pdf$/i.test(entry.name),
+  );
 
-  if (pdfFiles.length > 1) {
-    const withStats = await Promise.all(
-      pdfFiles.map(async (f) => {
-        const fullPath = path.join(resumeDir, f.name);
-        const s = await stat(fullPath);
-        return { name: f.name, fullPath, mtimeMs: s.mtimeMs };
-      }),
+  if (allPdfs.length === 0) {
+    throw new Error(
+      `No PDF found in resume folder (${resumeDir}). Add a valid PDF resume to continue.`,
     );
-    withStats.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    selectedFilename = withStats[0].name;
+  }
 
-    const toDelete = withStats.slice(1);
-    logWarn(
-      `Multiple PDFs found in resume/. Only put YOUR single resume in resume/. ` +
-        `Keeping newest (${selectedFilename}) and deleting: ${toDelete.map((d) => d.name).join(", ")}`,
+  const validPdfs = await listValidResumePdfs(resumeDir, maxResumeKb);
+  if (validPdfs.length === 0) {
+    throw new Error(
+      `No valid PDF (<= ${maxResumeKb} KiB with %PDF- header) found in ${resumeDir}.`,
     );
+  }
 
-    for (const oldFile of toDelete) {
-      await unlink(oldFile.fullPath).catch(() => {});
-    }
+  let selectedFilename: string;
+
+  if (validPdfs.length === 1) {
+    selectedFilename = validPdfs[0].name;
+  } else if (
+    options.preferredFilename &&
+    validPdfs.some((p) => p.name === options.preferredFilename)
+  ) {
+    selectedFilename = options.preferredFilename;
+  } else if (options.selectPdf) {
+    selectedFilename = await options.selectPdf(validPdfs.map((p) => p.name));
+  } else {
+    throw new Error(
+      `Multiple valid PDFs found in ${resumeDir}: ${validPdfs.map((p) => p.name).join(", ")}. ` +
+        `Run 'carauto resume select' or keep exactly one PDF in the folder.`,
+    );
   }
 
   const originalPath = path.join(resumeDir, selectedFilename);
@@ -85,7 +126,6 @@ export async function resolveAndValidateResume(
   let roleSlug = parsedPdf?.targetRole || sanitizePart(fallbackRole) || "DevOps";
   let usedFallbackName = firstName === "Candidate" && lastName === "Resume";
 
-  // If mock/image-only PDF couldn't extract text, preserve non-date base if already structured
   if (!parsedPdf) {
     const baseNoDate = path
       .parse(selectedFilename)
@@ -99,11 +139,25 @@ export async function resolveAndValidateResume(
     }
   }
 
-  const standardizedFilename = `${sanitizePart(firstName)}_${sanitizePart(lastName)}_${sanitizePart(roleSlug)}_${currentDate}.pdf`;
-  const targetPath = path.join(resumeDir, standardizedFilename);
+  const baseTarget = `${sanitizePart(firstName)}_${sanitizePart(lastName)}_${sanitizePart(roleSlug)}_${currentDate}`;
+  let standardizedFilename = `${baseTarget}.pdf`;
+  let targetPath = path.join(resumeDir, standardizedFilename);
 
   if (selectedFilename !== standardizedFilename) {
+    // Collision-safe: never overwrite a different existing PDF
+    let counter = 1;
+    while (existsSync(targetPath) && targetPath !== originalPath) {
+      standardizedFilename = `${baseTarget}_${counter}.pdf`;
+      targetPath = path.join(resumeDir, standardizedFilename);
+      counter++;
+    }
+
     await rename(originalPath, targetPath);
+    // Validate resulting PDF after rename
+    const postRead = await readFile(targetPath);
+    if (postRead.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      throw new Error("Renamed PDF failed post-rename integrity check.");
+    }
     log(`Resume standardized: ${selectedFilename} -> ${standardizedFilename}`);
   } else {
     log(`Resume already matches standard format: ${standardizedFilename}`);
@@ -153,10 +207,10 @@ export async function renameResumeFromNaukriProfileIfNeeded(
   const firstName = words[0];
   const lastName = words[words.length - 1];
   const roleSlug = sanitizePart(fallbackRole) || "DevOps";
-  const newFilename = `${firstName}_${lastName}_${roleSlug}_${getLocalDateString()}.pdf`;
-  const newPath = path.join(path.dirname(resume.resumePath), newFilename);
+  let newFilename = `${firstName}_${lastName}_${roleSlug}_${getLocalDateString()}.pdf`;
+  let newPath = path.join(path.dirname(resume.resumePath), newFilename);
 
-  if (newFilename !== resume.filename) {
+  if (newFilename !== resume.filename && !existsSync(newPath)) {
     await rename(resume.resumePath, newPath);
     log(`Resume renamed from Naukri profile: ${resume.filename} -> ${newFilename}`);
     return {
@@ -195,7 +249,7 @@ export async function updateResumeOnNaukri(
   ).trim();
 
   if (body.length < 100 || !/\bResume\b/i.test(body)) {
-    throw new Error("Profile content is blank or incomplete. Inspect artifacts/failure.png.");
+    throw new Error("Profile content is blank or incomplete. Inspect failure diagnostics.");
   }
 
   const updateButton = await firstVisible([

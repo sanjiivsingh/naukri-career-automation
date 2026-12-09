@@ -6,14 +6,16 @@
   <img src="assets/logo.png" alt="Naukri Career Automation Logo" width="72" />
 </p>
 
-# Naukri Career Automation — Naukri & LinkedIn Job Assistant
+# CARAuto — Career Automation (`carauto`)
 
 [![Cross-Platform CI](https://github.com/sanjiivsingh/naukri-career-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/sanjiivsingh/naukri-career-automation/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Cross-platform (**macOS, Windows, Linux**) automation that refreshes your Naukri resume daily, parses your skills from your PDF resume, applies to matching jobs **twice a day** (`09:00` & `21:00`) on **Naukri** and **LinkedIn**, analyzes live market trends, and emails you a daily digest—all in a minimized browser window that never steals focus.
+**Created by Sanjeev Singh** · [GitHub](https://github.com/sanjiivsingh) · [Repository](https://github.com/sanjiivsingh/naukri-career-automation)
 
-> See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for architecture details, scoring logic, and safety guards.
+Cross-platform (**Windows, macOS, Linux**) local-first intelligent job application assistant with **Semi-Automation** (`carauto run --mode semi`) and **Full-Automation** (`carauto run --mode full`) modes for **Naukri** and **LinkedIn**—including safe resume standardization (`firstname_lastname_role_date.pdf`), 5-factor explainable ATS scoring, OS keychain credential storage, live market trend analysis, and Resend/SMTP email digests.
+
+> **Documentation:** [Architecture](docs/ARCHITECTURE.md) · [Installation Guide](docs/INSTALLATION.md) · [Migration Guide (v2 → CARAuto)](docs/MIGRATION_GUIDE.md) · [How It Works](docs/HOW_IT_WORKS.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md)
 
 ---
 

@@ -1,13 +1,16 @@
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { atomicWriteFile, atomicWriteJson, readJsonSafe } from "./storage/atomic-writer.js";
 
 export type JobOutcomeStatus =
   | "applied"
+  | "verification_pending"
   | "dry_run_match"
   | "skipped_external"
   | "skipped_questionnaire"
   | "skipped_low_match"
   | "already_applied"
+  | "blocked_security"
   | "failed";
 
 export interface AppliedJobRecord {
@@ -71,22 +74,16 @@ export async function writeDailyMarker(
   date = getLocalDateString(),
 ): Promise<void> {
   await ensureStateDir(stateDir);
-  await writeFile(
+  await atomicWriteFile(
     path.join(stateDir, `${kind}-${date}.success`),
     `${new Date().toISOString()}\n`,
-    "utf8",
   );
 }
 
 export async function loadAppliedJobs(stateDir: string): Promise<AppliedJobsStore> {
   const filePath = path.join(stateDir, "applied-jobs.json");
-  try {
-    const raw = await readFile(filePath, "utf8");
-    const parsed = JSON.parse(raw) as AppliedJobsStore;
-    return parsed && typeof parsed.jobs === "object" ? parsed : { jobs: {} };
-  } catch {
-    return { jobs: {} };
-  }
+  const parsed = await readJsonSafe<AppliedJobsStore>(filePath, { jobs: {} });
+  return parsed && typeof parsed.jobs === "object" ? parsed : { jobs: {} };
 }
 
 export async function saveAppliedJob(
@@ -97,7 +94,7 @@ export async function saveAppliedJob(
   const store = await loadAppliedJobs(stateDir);
   store.jobs[record.jobId] = record;
   const filePath = path.join(stateDir, "applied-jobs.json");
-  await writeFile(filePath, JSON.stringify(store, null, 2), { mode: 0o600 });
+  await atomicWriteJson(filePath, store, 0o600);
 }
 
 export type RunSlot = "am" | "pm";
@@ -127,10 +124,9 @@ export async function writeSlotMarker(
   slot = getRunSlot(),
 ): Promise<void> {
   await ensureStateDir(stateDir);
-  await writeFile(
+  await atomicWriteFile(
     path.join(stateDir, `${kind}-${date}-${slot}.success`),
     `${new Date().toISOString()}\n`,
-    "utf8",
   );
 }
 
