@@ -82,6 +82,9 @@ export async function enableSchedule(
     <key>RunAtLoad</key>
     <true/>
 
+    <key>StartInterval</key>
+    <integer>3600</integer>
+
     <key>StartCalendarInterval</key>
     <array>
         <dict>
@@ -110,7 +113,7 @@ export async function enableSchedule(
     await writeFile(plistPath, plistContent, "utf8");
     runQuiet("launchctl", ["unload", plistPath]);
     execFileSync("launchctl", ["load", plistPath]);
-    return `macOS LaunchAgent loaded (${plistPath}) — runs twice daily at 09:00 and 21:00.`;
+    return `macOS LaunchAgent loaded (${plistPath}) — runs at login, hourly check, and 09:00/21:00.`;
   }
 
   if (process.platform === "win32") {
@@ -119,6 +122,16 @@ export async function enableSchedule(
     const cmdContent = `@echo off\r\ncd /d "${projectDir}"\r\ncall npm start >> "${logPath}" 2>&1\r\n`;
     await writeFile(runnerPath, cmdContent, "utf8");
 
+    execFileSync("schtasks", [
+      "/Create",
+      "/F",
+      "/TN",
+      "NaukriCareerAutomation-OnLogon",
+      "/SC",
+      "ONLOGON",
+      "/TR",
+      `"${runnerPath}"`,
+    ]);
     execFileSync("schtasks", [
       "/Create",
       "/F",
@@ -143,7 +156,7 @@ export async function enableSchedule(
       "/TR",
       `"${runnerPath}"`,
     ]);
-    return "Windows Task Scheduler tasks created (NaukriCareerAutomation-AM at 09:00, PM at 21:00).";
+    return "Windows Task Scheduler tasks created (OnLogon + AM 09:00 + PM 21:00).";
   }
 
   // Linux crontab fallback
@@ -153,10 +166,13 @@ export async function enableSchedule(
     .filter((line) => line.trim() && !line.includes("naukri-career-automation"));
   const logPath = path.join(stateDir, "automation.log");
   filtered.push(
+    `@reboot cd "${projectDir}" && npm start >> "${logPath}" 2>&1 # naukri-career-automation`,
+  );
+  filtered.push(
     `0 9,21 * * * cd "${projectDir}" && npm start >> "${logPath}" 2>&1 # naukri-career-automation`,
   );
   execFileSync("crontab", ["-"], { input: `${filtered.join("\n")}\n` });
-  return "Linux crontab updated (runs twice daily at 09:00 and 21:00).";
+  return "Linux crontab updated (runs on reboot and twice daily at 09:00 and 21:00).";
 }
 
 export async function disableSchedule(): Promise<string> {
@@ -171,6 +187,7 @@ export async function disableSchedule(): Promise<string> {
   }
 
   if (process.platform === "win32") {
+    runQuiet("schtasks", ["/Delete", "/F", "/TN", "NaukriCareerAutomation-OnLogon"]);
     runQuiet("schtasks", ["/Delete", "/F", "/TN", "NaukriCareerAutomation-AM"]);
     runQuiet("schtasks", ["/Delete", "/F", "/TN", "NaukriCareerAutomation-PM"]);
     return "Windows scheduled tasks removed.";

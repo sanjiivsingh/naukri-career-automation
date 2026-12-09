@@ -48,10 +48,10 @@ The wizard will ask you for:
    - *(Resend's free `onboarding@resend.dev` sender only delivers to the email that owns that API key unless you verify a custom domain. Leave it blank if you want to skip email reports or use SMTP instead.)*
 3. **Job Keywords, Locations, & Years of Experience** (press Enter to accept defaults).
 4. **Playwright Chromium** installation (confirm `Y`).
-5. **Automatic OS Schedule**: Registers a twice-daily background job (`09:00` and `21:00`) for your OS:
-   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.naukri-career-automation.plist`)
-   - **Windows**: Task Scheduler (`NaukriCareerAutomation-AM` & `NaukriCareerAutomation-PM`)
-   - **Linux**: User `crontab`
+5. **Automatic OS Schedule (Runs on Restart + Twice Daily)**: Registers a background job that runs **on system startup/login** (so even if your PC was off at a scheduled time, it still runs once you turn it on) **plus** at `09:00` and `21:00`:
+   - **macOS**: `launchd` (`~/Library/LaunchAgents/com.naukri-career-automation.plist` — `RunAtLoad`, hourly check, `09:00`/`21:00`)
+   - **Windows**: Task Scheduler (`NaukriCareerAutomation-OnLogon`, `NaukriCareerAutomation-AM`, `NaukriCareerAutomation-PM`)
+   - **Linux**: User `crontab` (`@reboot` + `0 9,21 * * *`)
 
 ### Step 5: One-Time LinkedIn Login (Optional)
 If you also want LinkedIn resume sync and Easy Apply:
@@ -60,11 +60,15 @@ npm run linkedin:login
 ```
 Sign in to LinkedIn in the browser window that opens (complete any 2FA), then **close that browser window**. Your session is saved locally and reused automatically on future runs.
 
-### Step 6: Test Safely with Dry-Run
+### Step 6: Verify Everything & Test Safely
+Run the built-in health check to confirm Chromium, `.env`, your resume PDF, and the OS scheduler are all ready:
+```bash
+npm run verify
+```
+Then run a safe end-to-end dry run (logs in, parses your resume, and scores matching jobs **without clicking final Submit/Apply**):
 ```bash
 npm run dry-run
 ```
-This logs in, validates/parses your resume, and scores matching jobs **without clicking final Submit/Apply**.
 
 ### Step 7: Check Status Anytime
 ```bash
@@ -111,6 +115,7 @@ npm run resume-schedule
 | `npm run dry-run` | Safe test run without submitting applications |
 | `npm start` | Run one cycle manually |
 | `npm run status` | Check Active/Paused state, OS schedule, and applied counts |
+| `npm run verify` | Verify Node.js, Chromium binary, `.env`, resume PDF, and OS schedule |
 | `npm run stop` | Pause automation and remove OS schedule |
 | `npm run resume-schedule` | Re-enable twice-daily OS schedule |
 | `npm run typecheck` | Run TypeScript type checking |

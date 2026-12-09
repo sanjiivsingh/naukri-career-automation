@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
+import { chromium } from "playwright";
 import { loadConfig } from "./config.js";
+import { resolveAndValidateResume } from "./resume.js";
 import {
   disableSchedule,
   enableSchedule,
@@ -19,6 +22,20 @@ import {
   isAutomationPaused,
   loadAppliedJobs,
 } from "./state.js";
+
+function installPlaywrightChromium(projectDir: string): void {
+  const playwrightCli = path.join(projectDir, "node_modules", "playwright", "cli.js");
+  if (existsSync(playwrightCli)) {
+    execFileSync(process.execPath, [playwrightCli, "install", "chromium"], {
+      stdio: "inherit",
+    });
+    return;
+  }
+  execFileSync("npx", ["playwright", "install", "chromium"], {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
+}
 
 function parseEnvFile(content: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -179,11 +196,7 @@ async function runSetup(): Promise<void> {
     ).trim();
     if (!installChromium || /^y/i.test(installChromium)) {
       console.log("Installing Playwright Chromium...");
-      execFileSync(
-        process.platform === "win32" ? "npx.cmd" : "npx",
-        ["playwright", "install", "chromium"],
-        { stdio: "inherit" },
-      );
+      installPlaywrightChromium(projectDir);
     }
 
     const config = loadConfig();
@@ -259,13 +272,90 @@ async function runStatus(): Promise<void> {
   console.log(`Applied Total  : ${appliedTotal} (tracked records: ${allJobs.length})`);
 }
 
+async function runVerify(): Promise<void> {
+  const projectDir = process.cwd();
+  const config = loadConfig();
+  let failures = 0;
+
+  const pass = (label: string, detail: string) =>
+    console.log(`[PASS] ${label}: ${detail}`);
+  const fail = (label: string, detail: string) => {
+    failures++;
+    console.error(`[FAIL] ${label}: ${detail}`);
+  };
+  const warn = (label: string, detail: string) =>
+    console.log(`[WARN] ${label}: ${detail}`);
+
+  pass("Node.js", `${process.version} (${process.platform})`);
+
+  // 1. Check Playwright Chromium binary (auto-install if --install-browser is passed)
+  const exePath = chromium.executablePath();
+  if (existsSync(exePath)) {
+    pass("Chromium", exePath);
+  } else if (process.argv.includes("--install-browser")) {
+    console.log("Chromium missing — installing via Playwright...");
+    installPlaywrightChromium(projectDir);
+    if (existsSync(chromium.executablePath())) {
+      pass("Chromium", chromium.executablePath());
+    } else {
+      fail("Chromium", "Installation completed but executable was not found.");
+    }
+  } else {
+    fail(
+      "Chromium",
+      `Not installed at ${exePath}. Run 'npm run setup' or 'npx playwright install chromium'.`,
+    );
+  }
+
+  // 2. Check .env credentials
+  const envPath = path.join(projectDir, ".env");
+  if (existsSync(envPath) && config.username && config.password) {
+    pass(".env", "Naukri credentials configured.");
+  } else if (process.argv.includes("--ci")) {
+    warn(".env", "Skipped in --ci mode (no credentials required).");
+  } else {
+    fail(".env", "Missing .env or NAUKRI_USERNAME/NAUKRI_PASSWORD. Run 'npm run setup'.");
+  }
+
+  // 3. Check resume PDF
+  try {
+    const resolved = await resolveAndValidateResume(
+      config.resumeDir,
+      config.maxResumeKb,
+      config.jobKeywords[0] ?? "DevOps",
+    );
+    pass("Resume PDF", `${resolved.filename} (${resolved.sizeKb} KiB)`);
+  } catch (err) {
+    if (process.argv.includes("--ci")) {
+      warn("Resume PDF", "No PDF in resume/ (expected in CI).");
+    } else {
+      fail("Resume PDF", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // 4. Check State dir & OS Scheduler
+  await ensureStateDir(config.stateDir);
+  pass("State Dir", config.stateDir);
+
+  if (isScheduleActive()) {
+    pass("OS Scheduler", "Active (runs on reboot/login and 09:00 / 21:00).");
+  } else {
+    warn("OS Scheduler", "Not currently scheduled. Run 'npm run resume-schedule' to enable.");
+  }
+
+  if (failures > 0) {
+    process.exitCode = 1;
+  }
+}
+
 async function main(): Promise<void> {
   const command = process.argv[2];
   if (command === "setup") return runSetup();
   if (command === "stop") return runStop();
   if (command === "resume") return runResumeSchedule();
   if (command === "status") return runStatus();
-  console.error("Usage: tsx src/cli.ts <setup|stop|resume|status>");
+  if (command === "verify") return runVerify();
+  console.error("Usage: tsx src/cli.ts <setup|stop|resume|status|verify>");
   process.exitCode = 1;
 }
 

@@ -11,6 +11,7 @@
     "dry-run": "tsx src/index.ts --dry-run --visible",
     "linkedin:login": "tsx src/linkedin-login.ts",
     "status": "tsx src/cli.ts status",
+    "verify": "tsx src/cli.ts verify",
     "stop": "tsx src/cli.ts stop",
     "resume-schedule": "tsx src/cli.ts resume",
     "typecheck": "tsc --noEmit",
