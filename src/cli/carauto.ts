@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
@@ -226,13 +227,31 @@ async function cmdSetup(): Promise<void> {
     heading("3. Resume & Profile Preferences");
     const resumeDir = await resolveResumeDirectory();
     console.log(`  Resume directory: ${resumeDir}`);
-    const { pdfs } = await listResumesForCli();
+    let { pdfs } = await listResumesForCli();
     if (pdfs.length === 0) {
-      warn(`No valid PDF found in ${resumeDir}. Place your resume PDF there before running.`);
-    } else if (pdfs.length === 1) {
+      warn(`No valid PDF found in ${resumeDir}.`);
+      const pdfInput = await promptText(
+        rl,
+        "Drag & drop or paste path to your resume PDF (Enter to add later)",
+        { required: false },
+      );
+      if (pdfInput) {
+        const cleaned = pdfInput.replace(/^['"]|['"]$/g, "").trim();
+        if (existsSync(cleaned) && /\.pdf$/i.test(cleaned)) {
+          const dest = path.join(resumeDir, path.basename(cleaned));
+          await copyFile(cleaned, dest);
+          ok(`Copied resume to ${dest}`);
+          pdfs = (await listResumesForCli()).pdfs;
+        } else {
+          warn(`File not found or not a PDF: ${cleaned}`);
+        }
+      }
+    }
+
+    if (pdfs.length === 1) {
       ok(`Detected resume: ${pdfs[0].name} (${pdfs[0].sizeKb} KiB)`);
       profile.selectedResumePath = makeField(pdfs[0].fullPath, "CONFIRMED", 1);
-    } else {
+    } else if (pdfs.length > 1) {
       console.log("  Multiple resumes found:");
       pdfs.forEach((p, idx) => console.log(`    [${idx + 1}] ${p.name} (${p.sizeKb} KiB)`));
       const pick = await promptText(rl, `Select active resume [1-${pdfs.length}]`, {
@@ -431,13 +450,31 @@ async function cmdProfile(sub?: string): Promise<void> {
   }
 }
 
-async function cmdResumes(sub?: string): Promise<void> {
+async function cmdResumes(sub?: string, arg?: string): Promise<void> {
   if (sub === "refresh") {
     await executeAutomationRun({ mode: "full", refreshResumeOnly: true });
     return;
   }
 
   const { dir, pdfs } = await listResumesForCli();
+
+  if (sub === "add") {
+    if (!arg) {
+      fail("Usage: carauto resumes add <path-to-resume.pdf>");
+      process.exitCode = 1;
+      return;
+    }
+    const src = path.resolve(arg.replace(/^['"]|['"]$/g, "").trim());
+    if (!existsSync(src) || !/\.pdf$/i.test(src)) {
+      fail(`Valid PDF not found at: ${src}`);
+      process.exitCode = 1;
+      return;
+    }
+    const dest = path.join(dir, path.basename(src));
+    await copyFile(src, dest);
+    ok(`Copied resume into ${dest}`);
+    return;
+  }
   if (sub === "list" || !sub) {
     heading(`Resumes in ${dir}`);
     if (pdfs.length === 0) {
@@ -642,12 +679,13 @@ async function main(): Promise<void> {
     if (
       !args[1] ||
       args[1] === "list" ||
+      args[1] === "add" ||
       args[1] === "select" ||
       args[1] === "validate" ||
       args[1] === "status" ||
       args[1] === "refresh"
     ) {
-      return cmdResumes(args[1]);
+      return cmdResumes(args[1], args[2]);
     }
     const paths = await ensureAppPaths(getAppPaths());
     await removePauseFlag(paths.state);

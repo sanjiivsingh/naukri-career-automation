@@ -64,22 +64,28 @@ carauto --version
 
 ---
 
-### Step 2: Add Your Resume PDF
-Place your resume `.pdf` (under `300 KiB`) in the `carauto` resume folder:
-- **macOS**: `~/Library/Application Support/carauto/resume/`
+### Step 2: Run Interactive Setup (and Add Your Resume)
+Run:
+```bash
+carauto setup
+```
+During setup, if no resume is in your resume folder yet, you can simply **drag & drop your PDF** (or paste its path) into the terminal—`carauto` creates the folder and copies it automatically.
+
+Or copy it anytime with:
+```bash
+carauto resumes add ~/Downloads/your_resume.pdf
+```
+Your resume is stored in:
+- **macOS**: `~/Library/Application Support/carauto/resume/` *(inside your Home folder `~`, NOT `/Library/...`)*
 - **Windows**: `%APPDATA%\carauto\resume\`
 - **Linux**: `~/.local/share/carauto/resume/`
 
-You can check the exact path anytime with `carauto resumes list`.
 - **Safe multi-PDF handling**: `carauto` **never deletes** extra PDFs. If you have more than one PDF, `carauto run semi` or `carauto resumes select` lets you choose which one to use.
 - **Automatic naming**: Your selected PDF is automatically standardized to `firstname_lastname_role_date.pdf` using the name and role parsed from your resume.
 
 ---
 
-### Step 3: Run Interactive Setup
-```bash
-carauto setup
-```
+### Step 3: What `carauto setup` Configures
 The wizard guides you step by step:
 1. **Credentials (Masked & Encrypted)**: Prompts for your Naukri email/username and password (masked with `*` while typing) and stores them in **macOS Keychain**, **Windows DPAPI**, or a local AES-256 encrypted store—never in plaintext config files.
 2. **Daily Email Digest (Optional)**: Explains Resend and gives you the link **`https://resend.com/api-keys`** to paste your API key (masked with `*`), or press `Enter` to skip.
