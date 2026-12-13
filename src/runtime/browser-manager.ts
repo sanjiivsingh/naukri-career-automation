@@ -1,20 +1,28 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { getChromium } from "./playwright-loader.js";
+import { getAppDataRoot } from "../storage/storage-manager.js";
+import { getChromium, getPlaywrightSearchDirs } from "./playwright-loader.js";
 
 export interface BrowserStatus {
   installed: boolean;
   executablePath: string;
 }
 
+function isSeaRuntime(): boolean {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const sea = require("node:sea") as { isSea?: () => boolean };
+    return Boolean(sea.isSea?.());
+  } catch {
+    return false;
+  }
+}
+
 export function findPlaywrightCli(projectDir = process.cwd()): string | null {
-  const candidates = [
-    path.join(projectDir, "node_modules", "playwright", "cli.js"),
-    path.join(path.dirname(process.execPath), "node_modules", "playwright", "cli.js"),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
+  for (const pwDir of getPlaywrightSearchDirs(projectDir)) {
+    const cli = path.join(pwDir, "cli.js");
+    if (existsSync(cli)) return cli;
   }
   return null;
 }
@@ -32,15 +40,35 @@ export function getBrowserStatus(): BrowserStatus {
 }
 
 export function installBrowser(projectDir = process.cwd(), force = false): BrowserStatus {
-  const cliPath = findPlaywrightCli(projectDir);
+  let cliPath = findPlaywrightCli(projectDir);
   const args = force
     ? ["install", "--force", "chromium"]
     : ["install", "chromium"];
 
+  if (!cliPath) {
+    // Bootstrap Playwright runtime into appData/runtime for standalone binaries
+    const runtimeDir = path.join(getAppDataRoot(), "runtime");
+    mkdirSync(runtimeDir, { recursive: true });
+    try {
+      execFileSync(
+        "npm",
+        ["install", "--prefix", runtimeDir, "--no-save", "playwright@1.55.0"],
+        { stdio: "inherit", shell: process.platform === "win32" },
+      );
+      cliPath = findPlaywrightCli(projectDir);
+    } catch {
+      // Fall through to npx --yes if npm prefix install fails
+    }
+  }
+
   if (cliPath) {
-    execFileSync(process.execPath, [cliPath, ...args], { stdio: "inherit" });
+    const nodeBin = isSeaRuntime() ? "node" : process.execPath;
+    execFileSync(nodeBin, [cliPath, ...args], {
+      stdio: "inherit",
+      shell: isSeaRuntime() && process.platform === "win32",
+    });
   } else {
-    execFileSync("npx", ["playwright", ...args], {
+    execFileSync("npx", ["--yes", "playwright@1.55.0", ...args], {
       stdio: "inherit",
       shell: process.platform === "win32",
     });
