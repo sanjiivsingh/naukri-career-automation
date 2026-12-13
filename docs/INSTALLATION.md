@@ -1,46 +1,84 @@
 # carauto Installation Guide
 
-> **carauto — Career Automation** · Created by **Sanjeev Singh**
+> **carauto — your career. on autopilot.** · Created by **Sanjeev Singh**
 
 ---
 
-## Option 1: Standalone Executable (No Node.js Required)
+## 1. Choose Your Download
 
-1. Download the binary for your OS from the [GitHub Releases](https://github.com/sanjiivsingh/naukri-career-automation/releases) page:
-   - **Windows (x64)**: `carauto-windows-x64.exe`
-   - **macOS (Apple Silicon)**: `carauto-macos-arm64`
-   - **macOS (Intel x64)**: `carauto-macos-x64`
-2. *(macOS/Linux)* Make the binary executable:
-   ```bash
-   chmod +x carauto-macos-arm64
-   sudo mv carauto-macos-arm64 /usr/local/bin/carauto
-   ```
-3. Run the interactive setup wizard:
-   ```bash
-   carauto setup
-   ```
-   carauto will guide you through your profile, resume selection, credentials (stored in your OS keychain), browser provisioning, and optional scheduling.
+Go to the [**GitHub Releases**](https://github.com/sanjiivsingh/naukri-career-automation/releases) page and download the file matching your computer:
+
+| Operating System | Architecture | File to Download |
+| :--- | :--- | :--- |
+| **Windows** | 64-bit (x64) | `carauto-windows-x64.exe` |
+| **macOS** | Apple Silicon (M1 / M2 / M3 / M4) | `carauto-macos-arm64` |
+| **macOS** | Intel (x64) | `carauto-macos-x64` |
+| **Linux / Source** | Any | Clone repository (Node.js 22+ required) |
 
 ---
 
-## Option 2: From Source (Developers)
+## 2. Install on macOS (Apple Silicon or Intel)
 
-Requirements: **Node.js 22+** and **npm**.
+1. Download `carauto-macos-arm64` (M-series Mac) or `carauto-macos-x64` (Intel Mac).
+2. Open **Terminal** and run:
+   ```bash
+   chmod +x ~/Downloads/carauto-macos-*
+   sudo mv ~/Downloads/carauto-macos-* /usr/local/bin/carauto
+   ```
+3. If macOS Gatekeeper blocks the first run:
+   ```bash
+   xattr -d com.apple.quarantine /usr/local/bin/carauto
+   ```
+4. Verify from any folder:
+   ```bash
+   carauto --version
+   ```
+
+---
+
+## 3. Install on Windows (64-bit)
+
+1. Download `carauto-windows-x64.exe`.
+2. Create a folder such as `C:\Tools\carauto\` and move the file there as `carauto.exe`.
+3. Add `C:\Tools\carauto` to your **User PATH**:
+   - Press `Win + S`, search **Environment Variables**, open **Edit environment variables for your account**, edit **Path**, and add `C:\Tools\carauto`.
+4. Open a new **PowerShell** or **Command Prompt** and verify:
+   ```powershell
+   carauto --version
+   ```
+
+---
+
+## 4. Install from Source (Developers / Linux)
+
+Requirements: **Node.js 22+**, **npm**, and **Git**.
 
 ```bash
 git clone https://github.com/sanjiivsingh/naukri-career-automation.git
 cd naukri-career-automation
 npm install
 npm run build
-npm link   # exposes `carauto` globally
-carauto setup
+npm link
 ```
 
 ---
 
-## Verify Installation
+## 5. First-Time Setup & Verification
 
-```bash
-carauto doctor
-carauto verify
-```
+1. Place your resume PDF in:
+   - **macOS**: `~/Library/Application Support/carauto/resume/`
+   - **Windows**: `%APPDATA%\carauto\resume\`
+   - **Linux**: `~/.local/share/carauto/resume/`
+2. Run the setup wizard:
+   ```bash
+   carauto setup
+   ```
+3. Verify everything is ready:
+   ```bash
+   carauto doctor
+   carauto verify
+   ```
+4. Start your first run:
+   ```bash
+   carauto run semi
+   ```
