@@ -1,6 +1,6 @@
-# CARAuto Installation Guide
+# carauto Installation Guide
 
-> **CARAuto — Career Automation** · Created by **Sanjeev Singh**
+> **carauto — Career Automation** · Created by **Sanjeev Singh**
 
 ---
 
@@ -19,7 +19,7 @@
    ```bash
    carauto setup
    ```
-   CARAuto will guide you through your profile, resume selection, credentials (stored in your OS keychain), browser provisioning, and optional scheduling.
+   carauto will guide you through your profile, resume selection, credentials (stored in your OS keychain), browser provisioning, and optional scheduling.
 
 ---
 

@@ -6,16 +6,16 @@
   <img src="assets/logo.png" alt="Naukri Career Automation Logo" width="72" />
 </p>
 
-# CARAuto — Career Automation (`carauto`)
+# carauto — your career. on autopilot.
 
 [![Cross-Platform CI](https://github.com/sanjiivsingh/naukri-career-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/sanjiivsingh/naukri-career-automation/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Created by Sanjeev Singh** · [GitHub](https://github.com/sanjiivsingh) · [Repository](https://github.com/sanjiivsingh/naukri-career-automation)
 
-Cross-platform (**Windows, macOS, Linux**) local-first intelligent job application assistant with **Semi-Automation** (`carauto run --mode semi`) and **Full-Automation** (`carauto run --mode full`) modes for **Naukri** and **LinkedIn**—including safe resume standardization (`firstname_lastname_role_date.pdf`), 5-factor explainable ATS scoring, OS keychain credential storage, live market trend analysis, and Resend/SMTP email digests.
+Cross-platform (**Windows, macOS, Linux**) local-first intelligent job application assistant with **Semi-Automation** (`carauto run semi`) and **Full-Automation** (`carauto run full`) modes for **Naukri** and **LinkedIn**—including safe resume standardization (`firstname_lastname_role_date.pdf`), 5-factor explainable ATS scoring, OS keychain credential storage, live market trend analysis, and Resend/SMTP email digests.
 
-> **Documentation:** [Architecture](docs/ARCHITECTURE.md) · [Installation Guide](docs/INSTALLATION.md) · [Migration Guide (v2 → CARAuto)](docs/MIGRATION_GUIDE.md) · [How It Works](docs/HOW_IT_WORKS.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md)
+> **Documentation:** [Architecture](docs/ARCHITECTURE.md) · [Installation Guide](docs/INSTALLATION.md) · [Migration Guide (v2 → carauto)](docs/MIGRATION_GUIDE.md) · [How It Works](docs/HOW_IT_WORKS.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md)
 
 ---
 

@@ -50,7 +50,7 @@ export async function verifyBrowserLaunch(): Promise<boolean> {
   try {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
-    await page.setContent("<h1>CARAuto OK</h1>");
+    await page.setContent("<h1>carauto OK</h1>");
     return true;
   } finally {
     await browser.close().catch(() => {});

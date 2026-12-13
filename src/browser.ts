@@ -10,6 +10,31 @@ export const MINIMIZED_BROWSER_ARGS = [
   "--disable-renderer-backgrounding",
 ];
 
+export async function grantAutomationGeolocation(
+  context: BrowserContext,
+  origins: string[] = ["https://www.naukri.com", "https://www.linkedin.com"],
+): Promise<void> {
+  for (const origin of origins) {
+    await context.grantPermissions(["geolocation"], { origin }).catch(() => {});
+  }
+}
+
+export function getOptionalGeolocationOption(): {
+  geolocation?: { latitude: number; longitude: number };
+} {
+  const lat = Number(process.env.GEO_LAT);
+  const lon = Number(process.env.GEO_LON);
+  if (
+    process.env.GEO_LAT?.trim() &&
+    process.env.GEO_LON?.trim() &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon)
+  ) {
+    return { geolocation: { latitude: lat, longitude: lon } };
+  }
+  return {};
+}
+
 export async function minimizeBrowserWindow(
   context: BrowserContext,
   page: Page,

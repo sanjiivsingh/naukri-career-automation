@@ -24,12 +24,12 @@ export function getAppDataRoot(): string {
   if (process.platform === "win32") {
     const base =
       process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-    return path.join(base, "CARAuto");
+    return path.join(base, "carauto");
   }
   if (process.platform === "darwin") {
-    return path.join(os.homedir(), "Library", "Application Support", "CARAuto");
+    return path.join(os.homedir(), "Library", "Application Support", "carauto");
   }
-  return path.join(os.homedir(), ".local", "share", "CARAuto");
+  return path.join(os.homedir(), ".local", "share", "carauto");
 }
 
 export function getAppPaths(root = getAppDataRoot()): AppPaths {
@@ -81,7 +81,7 @@ export async function acquireProcessLock(
       const existing = JSON.parse(raw) as { pid?: number; startedAt?: string };
       if (existing.pid && existing.pid !== process.pid && isPidAlive(existing.pid)) {
         throw new Error(
-          `Another CARAuto instance is already running (PID ${existing.pid}, started ${existing.startedAt ?? "unknown"}).`,
+          `Another carauto instance is already running (PID ${existing.pid}, started ${existing.startedAt ?? "unknown"}).`,
         );
       }
     } catch (err) {

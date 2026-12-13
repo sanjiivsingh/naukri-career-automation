@@ -37,7 +37,7 @@ export function compareVersions(a: string, b: string): number {
 
 export async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
   const res = await fetch(REPO_API_LATEST, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "CARAuto-Updater" },
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "carauto-updater" },
   });
   if (!res.ok) return null;
   const data = (await res.json()) as {
@@ -59,7 +59,7 @@ export async function selfUpdateFromRelease(
 ): Promise<string> {
   const lockPath = path.join(stateDir, "carauto.lock");
   if (existsSync(lockPath)) {
-    throw new Error("Cannot update while an active CARAuto run is in progress.");
+    throw new Error("Cannot update while an active carauto run is in progress.");
   }
 
   const release = await fetchLatestRelease();
@@ -68,7 +68,7 @@ export async function selfUpdateFromRelease(
   }
 
   if (compareVersions(release.tagName, currentVersion) <= 0) {
-    return `CARAuto is already up to date (v${currentVersion}, latest ${release.tagName}).`;
+    return `carauto is already up to date (v${currentVersion}, latest ${release.tagName}).`;
   }
 
   const assetName = getExpectedBinaryAssetName();
@@ -124,5 +124,5 @@ export async function selfUpdateFromRelease(
     throw err;
   }
 
-  return `Successfully updated CARAuto to ${release.tagName} (checksum verified).`;
+  return `Successfully updated carauto to ${release.tagName} (checksum verified).`;
 }

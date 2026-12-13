@@ -14,6 +14,18 @@ export function getLegacyV2StateDir(): string {
   return path.join(os.homedir(), ".local", "state", "naukri-career-automation");
 }
 
+export function getLegacyV3RootDir(): string {
+  if (process.platform === "win32") {
+    const base =
+      process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(base, "CARAuto");
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "CARAuto");
+  }
+  return path.join(os.homedir(), ".local", "share", "CARAuto");
+}
+
 export interface MigrationResult {
   migrated: boolean;
   itemsCopied: string[];
@@ -31,9 +43,29 @@ export async function migrateFromV2IfNeeded(
   }
 
   const itemsCopied: string[] = [];
-  const hasLegacy = existsSync(legacyDir);
+  const legacyV3Root = getLegacyV3RootDir();
 
-  if (hasLegacy) {
+  // 1. Migrate from CARAuto -> carauto if present
+  if (legacyV3Root !== paths.root && existsSync(legacyV3Root)) {
+    for (const sub of ["config", "profile", "resume", "state", "browser"]) {
+      const srcSub = path.join(legacyV3Root, sub);
+      const destSub = path.join(paths.root, sub);
+      if (!existsSync(srcSub)) continue;
+      const entries = await readdir(srcSub, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (entry.name === ".v2-migrated" || entry.name === "carauto.lock") continue;
+        const src = path.join(srcSub, entry.name);
+        const dest = path.join(destSub, entry.name);
+        if (!existsSync(dest)) {
+          await cp(src, dest, { recursive: true });
+          itemsCopied.push(`${sub}/${entry.name}`);
+        }
+      }
+    }
+  }
+
+  // 2. Migrate from v2.0 state directory if present
+  if (existsSync(legacyDir)) {
     const backupDir = path.join(
       paths.backups,
       `v2-backup-${new Date().toISOString().replace(/[:.]/g, "-")}`,
@@ -59,24 +91,19 @@ export async function migrateFromV2IfNeeded(
         itemsCopied.push(entry.name);
       }
     }
-
-    await atomicWriteFile(markerPath, `${new Date().toISOString()}\n`);
-    return { migrated: true, itemsCopied, backupDir };
   }
 
-  // Also seed CARAuto/resume if project resume/ has a PDF and CARAuto/resume is empty
-  if (existsSync(projectResumeDir)) {
-    const existingResumes = (await readdir(paths.resume).catch(() => [])).filter((f) =>
+  // 3. Seed carauto/resume from repo ./resume/ if carauto/resume has no PDFs yet
+  const existingResumes = (await readdir(paths.resume).catch(() => [])).filter((f) =>
+    /\.pdf$/i.test(f),
+  );
+  if (existingResumes.length === 0 && existsSync(projectResumeDir)) {
+    const localPdfs = (await readdir(projectResumeDir).catch(() => [])).filter((f) =>
       /\.pdf$/i.test(f),
     );
-    if (existingResumes.length === 0) {
-      const localPdfs = (await readdir(projectResumeDir).catch(() => [])).filter((f) =>
-        /\.pdf$/i.test(f),
-      );
-      for (const pdf of localPdfs) {
-        await cp(path.join(projectResumeDir, pdf), path.join(paths.resume, pdf));
-        itemsCopied.push(`resume/${pdf}`);
-      }
+    for (const pdf of localPdfs) {
+      await cp(path.join(projectResumeDir, pdf), path.join(paths.resume, pdf));
+      itemsCopied.push(`resume/${pdf}`);
     }
   }
 

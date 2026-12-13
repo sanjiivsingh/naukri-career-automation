@@ -1,10 +1,11 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { chromium, type Browser, type Page } from "playwright";
 import { runAutoApply } from "../apply-jobs.js";
 import {
+  getOptionalGeolocationOption,
+  grantAutomationGeolocation,
   login,
   MINIMIZED_BROWSER_ARGS,
   minimizeBrowserWindow,
@@ -17,6 +18,7 @@ import { sendRunReport } from "../mailer.js";
 import { ProfileManager } from "../profile/profile-manager.js";
 import { makeField, type CandidateProfile } from "../profile/profile-schema.js";
 import { parseResumePdf } from "../resume-parser.js";
+import { resolveResumeDirectory } from "../resume/resume-path-resolver.js";
 import {
   detectNaukriNoticePeriodDays,
   listValidResumePdfs,
@@ -53,12 +55,15 @@ export interface RunOptions {
   refreshResumeOnly?: boolean;
 }
 
-function pickResumeDir(appResumeDir: string): string {
-  const localRepoResume = path.resolve("resume");
-  if (existsSync(localRepoResume)) {
-    return localRepoResume;
-  }
-  return appResumeDir;
+export async function listResumesForCli(): Promise<{
+  dir: string;
+  pdfs: Array<{ name: string; fullPath: string; sizeKb: number }>;
+}> {
+  const paths = await ensureAppPaths(getAppPaths());
+  await migrateFromV2IfNeeded(paths);
+  const dir = await resolveResumeDirectory();
+  const pdfs = await listValidResumePdfs(dir, 500);
+  return { dir, pdfs };
 }
 
 async function hydrateConfigFromStores(
@@ -130,7 +135,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
       paths.state,
     );
 
-    const resumeDir = pickResumeDir(paths.resume);
+    const resumeDir = await resolveResumeDirectory();
 
     if (!config.automationEnabled) {
       log("Automation disabled (AUTOMATION_ENABLED=false). Exiting cleanly.");
@@ -138,7 +143,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
     }
 
     if (options.mode === "full" && (await isAutomationPaused(config.stateDir))) {
-      log("CARAuto is PAUSED. Run 'carauto resume' to re-enable.");
+      log("carauto is PAUSED. Run 'carauto sched enable' or 'carauto resume' to re-enable.");
       return;
     }
 
@@ -253,7 +258,9 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
         });
         const context = await browser.newContext({
           viewport: { width: 1440, height: 1000 },
+          ...getOptionalGeolocationOption(),
         });
+        await grantAutomationGeolocation(context, ["https://www.naukri.com"]);
         page = await context.newPage();
         page.setDefaultTimeout(15000);
 
@@ -367,14 +374,4 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
   } finally {
     await lock.release();
   }
-}
-
-export async function listResumesForCli(): Promise<{
-  dir: string;
-  pdfs: Array<{ name: string; fullPath: string; sizeKb: number }>;
-}> {
-  const paths = await ensureAppPaths(getAppPaths());
-  const dir = pickResumeDir(paths.resume);
-  const pdfs = await listValidResumePdfs(dir, 500);
-  return { dir, pdfs };
 }

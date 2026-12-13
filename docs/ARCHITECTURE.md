@@ -1,6 +1,6 @@
-# CARAuto — System Architecture
+# carauto — System Architecture
 
-> **CARAuto — Career Automation**
+> **carauto — Career Automation**
 > Created by **Sanjeev Singh** · [GitHub](https://github.com/sanjiivsingh) · [Repository](https://github.com/sanjiivsingh/naukri-career-automation)
 
 ---
@@ -10,7 +10,7 @@
 1. **Shared Execution Engine**: Semi-Automation and Full-Automation differ only in how they collect inputs and resolve unknown screening questions—never in how they discover, score, submit, verify, or record applications.
 2. **Provenance-First Candidate Profile**: Every profile field carries its source (`CONFIRMED`, `EXTRACTED`, `INFERRED`, or `UNKNOWN`) and timestamp. Confirmed user data is never overwritten by weak inference, and consequential declarations (CTC, notice period, offer status, relocation) are never fabricated.
 3. **Reliability & Idempotency**: Atomic file writes (`temp -> rename`), cross-process single-instance locking, strict confirmation verification (never relying on HTTP 200 alone), and immediate halt on CAPTCHA or security challenges.
-4. **Local-First & Zero-Runtime End-User Experience**: All data lives under OS-standard application directories (`~/Library/Application Support/CARAuto/` on macOS, `%APPDATA%/CARAuto/` on Windows), credentials use OS keychains where available, and standalone binaries bundle the runtime.
+4. **Local-First & Zero-Runtime End-User Experience**: All data lives under OS-standard application directories (`~/Library/Application Support/carauto/` on macOS, `%APPDATA%/carauto/` on Windows), credentials use OS keychains where available, and standalone binaries bundle the runtime.
 
 ---
 
@@ -56,8 +56,8 @@ DISCOVERED ──► EVALUATED ──► ELIGIBLE ──► PREPARED ──► S
 
 | OS | Base Directory |
 | :--- | :--- |
-| **macOS** | `~/Library/Application Support/CARAuto/` |
-| **Windows** | `%APPDATA%\CARAuto\` |
-| **Linux** | `~/.local/share/CARAuto/` |
+| **macOS** | `~/Library/Application Support/carauto/` |
+| **Windows** | `%APPDATA%\carauto\` |
+| **Linux** | `~/.local/share/carauto/` |
 
 Subdirectories: `config/`, `profile/`, `resume/`, `state/`, `browser/`, `logs/`, `reports/`, `cache/`, `backups/`.

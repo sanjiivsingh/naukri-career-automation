@@ -97,10 +97,9 @@ export async function sendRunReport(
           ),
           "",
           "How to enable auto-answering for these in future runs:",
-          "1. Open your terminal in the naukri-career-automation folder.",
-          "2. Run: npm run setup",
-          "3. Enter missing details (such as CURRENT_CTC, EXPECTED_CTC, NOTICE_PERIOD_DAYS, CURRENT_LOCATION, HIGHEST_QUALIFICATION, TOTAL_EXPERIENCE_YEARS).",
-          "4. Save & exit — future runs will automatically pick up your new answers.",
+          "1. Open your terminal and run: carauto setup",
+          "2. Update missing details (such as CURRENT_CTC, EXPECTED_CTC, NOTICE_PERIOD_DAYS, CURRENT_LOCATION, HIGHEST_QUALIFICATION, TOTAL_EXPERIENCE_YEARS).",
+          "3. Save & exit — future runs will automatically pick up your new answers.",
         ].join("\n");
 
   const creditText = [
@@ -213,10 +212,9 @@ export async function sendRunReport(
         <div style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:6px;margin-top:8px;">
           <strong>How to update your answers so future runs apply automatically:</strong>
           <ol style="margin:6px 0 0 18px;padding:0;">
-            <li>Open your terminal in the <code>naukri-career-automation</code> directory.</li>
-            <li>Run <code>npm run setup</code>.</li>
+            <li>Open your terminal and run <code>carauto setup</code> (or <code>carauto profile edit</code>).</li>
             <li>Update your details (e.g., <code>CURRENT_CTC</code>, <code>EXPECTED_CTC</code>, <code>NOTICE_PERIOD_DAYS</code>, <code>CURRENT_LOCATION</code>, <code>HIGHEST_QUALIFICATION</code>, <code>TOTAL_EXPERIENCE_YEARS</code>).</li>
-            <li>Press Enter to keep unchanged settings — the next scheduled run will use the updated <code>.env</code> automatically.</li>
+            <li>Future scheduled runs will use the updated profile automatically.</li>
           </ol>
         </div>
       `;

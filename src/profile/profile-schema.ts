@@ -48,7 +48,10 @@ export interface CandidateProfile {
     linkedinDailyCap: number;
     minMatchScore: number;
     maxFreshnessDays: number;
+    scheduleKind: "manual" | "once" | "twice" | "startup" | "startup_daily" | "custom";
     scheduleTimes: string[];
+    scheduleDaysOfWeek: number[];
+    timezone: string;
   };
 }
 
@@ -127,7 +130,10 @@ export function createEmptyProfile(): CandidateProfile {
       linkedinDailyCap: 5,
       minMatchScore: 30,
       maxFreshnessDays: 15,
+      scheduleKind: "startup_daily",
       scheduleTimes: ["09:00", "21:00"],
+      scheduleDaysOfWeek: [],
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
     },
   };
 }

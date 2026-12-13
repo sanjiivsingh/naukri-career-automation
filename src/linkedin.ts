@@ -4,6 +4,8 @@ import path from "node:path";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import {
   firstVisible,
+  getOptionalGeolocationOption,
+  grantAutomationGeolocation,
   humanDelay,
   MINIMIZED_BROWSER_ARGS,
   minimizeBrowserWindow,
@@ -309,7 +311,9 @@ export async function runLinkedInAutomation(
       headless: config.headless,
       args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
       viewport: { width: 1440, height: 1000 },
+      ...getOptionalGeolocationOption(),
     });
+    await grantAutomationGeolocation(context, ["https://www.linkedin.com"]);
 
     const page = context.pages()[0] ?? (await context.newPage());
     page.setDefaultTimeout(15000);

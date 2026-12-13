@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { atomicWriteJson, readJsonSafe } from "../storage/atomic-writer.js";
 
-const KEYCHAIN_SERVICE = "CARAuto";
+const KEYCHAIN_SERVICE = "carauto";
 
 export type SecretKey =
   | "NAUKRI_USERNAME"
