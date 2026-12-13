@@ -110,8 +110,8 @@ jobs:
           3. Run `carauto setup` to configure your profile, resume, credentials, and schedule.
           4. Run `carauto doctor` and `carauto run semi` to start!
           EOF
-          gh release delete "${GITHUB_REF_NAME}" --yes 2>/dev/null || true
+          gh release delete "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --yes 2>/dev/null || true
           gh release create "${GITHUB_REF_NAME}" release-artifacts/* \
+            --repo "${{ github.repository }}" \
             --title "carauto ${GITHUB_REF_NAME}" \
-            --notes-file release-notes.md \
-            --generate-notes
+            --notes-file release-notes.md
