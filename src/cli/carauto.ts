@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
@@ -156,6 +157,56 @@ async function promptScheduleConfig(
   });
 }
 
+function normalizeUserPath(raw: string): string {
+  let cleaned = raw.trim().replace(/^['"]|['"]$/g, "");
+  // Unescape Finder drag-and-drop backslash spaces on macOS/Linux
+  if (process.platform !== "win32") {
+    cleaned = cleaned.replace(/\\ /g, " ");
+  }
+  if (cleaned === "~" || cleaned.startsWith("~/") || cleaned.startsWith("~\\")) {
+    cleaned = path.join(os.homedir(), cleaned.slice(2));
+  }
+  return path.resolve(cleaned);
+}
+
+async function scanCommonResumeFolders(): Promise<
+  Array<{ name: string; folder: string; fullPath: string; sizeKb: string; mtimeMs: number }>
+> {
+  const home = os.homedir();
+  const folders = ["Downloads", "Desktop", "Documents"];
+  const found: Array<{
+    name: string;
+    folder: string;
+    fullPath: string;
+    sizeKb: string;
+    mtimeMs: number;
+  }> = [];
+
+  for (const folder of folders) {
+    const dir = path.join(home, folder);
+    try {
+      const entries = await readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !/\.pdf$/i.test(entry.name)) continue;
+        const fullPath = path.join(dir, entry.name);
+        const st = await stat(fullPath).catch(() => null);
+        if (!st || st.size === 0) continue;
+        found.push({
+          name: entry.name,
+          folder,
+          fullPath,
+          sizeKb: (st.size / 1024).toFixed(1),
+          mtimeMs: st.mtimeMs,
+        });
+      }
+    } catch {
+      // Folder may not exist or lack permission
+    }
+  }
+
+  return found.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 12);
+}
+
 async function cmdSetup(): Promise<void> {
   printWelcomeBanner(VERSION);
   const paths = await ensureAppPaths(getAppPaths());
@@ -230,13 +281,46 @@ async function cmdSetup(): Promise<void> {
     let { pdfs } = await listResumesForCli();
     if (pdfs.length === 0) {
       warn(`No valid PDF found in ${resumeDir}.`);
-      const pdfInput = await promptText(
-        rl,
-        "Drag & drop or paste path to your resume PDF (Enter to add later)",
-        { required: false },
-      );
-      if (pdfInput) {
-        const cleaned = pdfInput.replace(/^['"]|['"]$/g, "").trim();
+      const nearby = await scanCommonResumeFolders();
+      let chosenPath = "";
+      if (nearby.length > 0) {
+        console.log("  Found PDF files in your folders:");
+        nearby.forEach((f, idx) =>
+          console.log(`    [${idx + 1}] ${f.name} (${f.folder}, ${f.sizeKb} KiB)`),
+        );
+        const customOpt = nearby.length + 1;
+        const skipOpt = nearby.length + 2;
+        console.log(`    [${customOpt}] Enter custom path or drag & drop PDF`);
+        console.log(`    [${skipOpt}] Skip for now`);
+        const pick = await promptText(rl, `Select resume [1-${skipOpt}]`, {
+          defaultValue: "1",
+          required: true,
+          validate: (v) => {
+            const n = Number(v);
+            return Number.isInteger(n) && n >= 1 && n <= skipOpt
+              ? null
+              : `Enter 1-${skipOpt}.`;
+          },
+        });
+        const n = Number(pick);
+        if (n <= nearby.length) {
+          chosenPath = nearby[n - 1].fullPath;
+        } else if (n === customOpt) {
+          chosenPath = await promptText(
+            rl,
+            "Drag & drop or paste path to your resume PDF (Enter to skip)",
+            { required: false },
+          );
+        }
+      } else {
+        chosenPath = await promptText(
+          rl,
+          "Drag & drop or paste path to your resume PDF (Enter to add later)",
+          { required: false },
+        );
+      }
+      if (chosenPath) {
+        const cleaned = normalizeUserPath(chosenPath);
         if (existsSync(cleaned) && /\.pdf$/i.test(cleaned)) {
           const dest = path.join(resumeDir, path.basename(cleaned));
           await copyFile(cleaned, dest);
@@ -464,7 +548,7 @@ async function cmdResumes(sub?: string, arg?: string): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    const src = path.resolve(arg.replace(/^['"]|['"]$/g, "").trim());
+    const src = normalizeUserPath(arg);
     if (!existsSync(src) || !/\.pdf$/i.test(src)) {
       fail(`Valid PDF not found at: ${src}`);
       process.exitCode = 1;
