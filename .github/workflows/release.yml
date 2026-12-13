@@ -104,11 +104,20 @@ jobs:
           | **macOS — Apple Silicon (M1 / M2 / M3 / M4)** | `carauto-macos-arm64` |
           | **macOS — Intel** | `carauto-macos-x64` |
 
-          ### Quick Start
-          1. Download the binary for your OS above and verify with `checksums.txt` if desired.
-          2. Place it in your PATH (on macOS: `chmod +x carauto-macos-* && sudo mv carauto-macos-* /usr/local/bin/carauto`).
-          3. Run `carauto setup` to configure your profile, resume, credentials, and schedule.
+          ### Quick Start (macOS — run in Terminal, not Finder)
+          1. Download `carauto-macos-arm64` (Apple Silicon) or `carauto-macos-x64` (Intel).
+          2. Clear macOS Gatekeeper quarantine (required because open-source builds are ad-hoc signed, not paid-Apple-notarized):
+             ```bash
+             xattr -d com.apple.quarantine ~/Downloads/carauto-macos-*
+             chmod +x ~/Downloads/carauto-macos-*
+             sudo mv ~/Downloads/carauto-macos-* /usr/local/bin/carauto
+             ```
+          3. Run `carauto setup` in Terminal to configure your profile, resume, credentials, and schedule.
           4. Run `carauto doctor` and `carauto run semi` to start!
+
+          ### Quick Start (Windows — run in PowerShell / Command Prompt)
+          1. Download `carauto-windows-x64.exe` and rename/move it to `carauto.exe` in a folder on your `PATH`.
+          2. Run `carauto setup`, then `carauto doctor` and `carauto run semi`.
           EOF
           gh release delete "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --yes 2>/dev/null || true
           gh release create "${GITHUB_REF_NAME}" release-artifacts/* \
