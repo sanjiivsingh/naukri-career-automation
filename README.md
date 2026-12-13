@@ -69,9 +69,9 @@ Run:
 ```bash
 carauto setup
 ```
-During setup, if no resume is in your resume folder yet, you can simply **drag & drop your PDF** (or paste its path) into the terminal—`carauto` creates the folder and copies it automatically.
+Keep your resume PDF in **`Downloads`**, **`Desktop`**, or **`Documents`** — during `carauto setup`, it **automatically scans those folders** and lets you press `1` (or `Enter`) to import it (or drag & drop the PDF into Terminal).
 
-Or copy it anytime with:
+You can also add a resume anytime from Terminal:
 ```bash
 carauto resumes add ~/Downloads/your_resume.pdf
 ```
@@ -167,7 +167,7 @@ Then run in your preferred mode:
 | Command | Description |
 | :--- | :--- |
 | `carauto profile [show\|edit\|audit]` | View, edit, or audit candidate profile provenance |
-| `carauto resumes [list\|select\|validate\|status\|refresh]` | Manage and standardize resume PDFs |
+| `carauto resumes [list\|select\|add\|validate\|status\|refresh]` | Manage, import, and standardize resume PDFs |
 | `carauto jobs` | Search and rank matching jobs (dry-run) |
 | `carauto apps` | List tracked job applications |
 | `carauto report` | Send daily digest report email |
@@ -177,6 +177,34 @@ Then run in your preferred mode:
 | `carauto now` | Trigger an immediate Full-Automation run |
 | `carauto about` | Show product and creator attribution |
 | `carauto --version` | Show installed version |
+
+---
+
+## How to Upgrade to the Latest Version
+
+Upgrading **never overwrites** your saved Keychain/Credential Manager secrets, Resend API key, resume PDFs, profile, application history, or OS schedule.
+
+### Option 1: Built-in Self-Updater (Recommended)
+```bash
+carauto update
+```
+This checks the latest GitHub Release, verifies its SHA-256 checksum against `checksums.txt`, and replaces the executable safely.
+
+### Option 2: Manual Upgrade
+- **macOS (Apple Silicon / Intel):** Download the latest `carauto-macos-arm64` or `carauto-macos-x64` from [GitHub Releases](https://github.com/sanjiivsingh/naukri-career-automation/releases/latest), then run in Terminal:
+  ```bash
+  xattr -d com.apple.quarantine ~/Downloads/carauto-macos-*
+  chmod +x ~/Downloads/carauto-macos-*
+  sudo mv ~/Downloads/carauto-macos-* /usr/local/bin/carauto
+  carauto --version
+  ```
+- **Windows (64-bit):** Download the latest `carauto-windows-x64.exe` from [GitHub Releases](https://github.com/sanjiivsingh/naukri-career-automation/releases/latest) and replace your existing `carauto.exe`.
+- **Source Installers:**
+  ```bash
+  git pull && npm install && npm run build
+  ```
+
+After upgrading, run `carauto verify` to confirm everything is ready.
 
 ---
 

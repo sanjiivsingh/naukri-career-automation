@@ -65,10 +65,11 @@ npm link
 
 ## 5. First-Time Setup & Verification
 
-1. Place your resume PDF in:
-   - **macOS**: `~/Library/Application Support/carauto/resume/`
-   - **Windows**: `%APPDATA%\carauto\resume\`
-   - **Linux**: `~/.local/share/carauto/resume/`
+1. Keep your resume PDF in **`Downloads`**, **`Desktop`**, or **`Documents`** — `carauto setup` automatically scans those folders and lets you pick it by number (or drag & drop the PDF). You can also run:
+   ```bash
+   carauto resumes add ~/Downloads/your_resume.pdf
+   ```
+   *(The managed resume folder is `~/Library/Application Support/carauto/resume/` on macOS, `%APPDATA%\carauto\resume\` on Windows, and `~/.local/share/carauto/resume/` on Linux.)*
 2. Run the setup wizard:
    ```bash
    carauto setup
@@ -82,3 +83,23 @@ npm link
    ```bash
    carauto run semi
    ```
+
+---
+
+## 6. How to Upgrade to the Latest Version
+
+Upgrading preserves all user data (credentials, Resend API key, resume PDFs, profile, application history, and schedules).
+
+- **Automatic (`carauto update`):**
+  ```bash
+  carauto update
+  ```
+- **Manual (macOS):** Download the latest binary from [GitHub Releases](https://github.com/sanjiivsingh/naukri-career-automation/releases/latest) and overwrite `/usr/local/bin/carauto`:
+  ```bash
+  xattr -d com.apple.quarantine ~/Downloads/carauto-macos-*
+  chmod +x ~/Downloads/carauto-macos-*
+  sudo mv ~/Downloads/carauto-macos-* /usr/local/bin/carauto
+  carauto --version
+  ```
+- **Manual (Windows):** Download the latest `carauto-windows-x64.exe` and replace `C:\Tools\carauto\carauto.exe`.
+- **From Source:** `git pull && npm install && npm run build`.
