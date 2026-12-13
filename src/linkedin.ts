@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { chromium, type BrowserContext, type Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
+import { getChromium } from "./runtime/playwright-loader.js";
 import {
   firstVisible,
   getOptionalGeolocationOption,
@@ -307,7 +308,7 @@ export async function runLinkedInAutomation(
   let context: BrowserContext | undefined;
 
   try {
-    context = await chromium.launchPersistentContext(profileDir, {
+    context = await getChromium().launchPersistentContext(profileDir, {
       headless: config.headless,
       args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
       viewport: { width: 1440, height: 1000 },

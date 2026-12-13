@@ -1,7 +1,8 @@
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import { chromium, type Browser, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
+import { getChromium } from "../runtime/playwright-loader.js";
 import { runAutoApply } from "../apply-jobs.js";
 import {
   getOptionalGeolocationOption,
@@ -252,7 +253,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
       let page: Page | undefined;
 
       try {
-        browser = await chromium.launch({
+        browser = await getChromium().launch({
           headless: config.headless,
           args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
         });

@@ -38,7 +38,7 @@ jobs:
         run: npm ci
 
       - name: Build CLI bundle
-        run: npm run build
+        run: npm run build:sea
 
       - name: Package Node SEA binary (Windows)
         if: runner.os == 'Windows'

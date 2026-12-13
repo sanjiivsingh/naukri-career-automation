@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { chromium } from "playwright";
+import { getChromium } from "./playwright-loader.js";
 
 export interface BrowserStatus {
   installed: boolean;
@@ -20,11 +20,15 @@ export function findPlaywrightCli(projectDir = process.cwd()): string | null {
 }
 
 export function getBrowserStatus(): BrowserStatus {
-  const executablePath = chromium.executablePath();
-  return {
-    installed: Boolean(executablePath && existsSync(executablePath)),
-    executablePath,
-  };
+  try {
+    const executablePath = getChromium().executablePath();
+    return {
+      installed: Boolean(executablePath && existsSync(executablePath)),
+      executablePath,
+    };
+  } catch {
+    return { installed: false, executablePath: "(playwright runtime not found)" };
+  }
 }
 
 export function installBrowser(projectDir = process.cwd(), force = false): BrowserStatus {
@@ -46,7 +50,7 @@ export function installBrowser(projectDir = process.cwd(), force = false): Brows
 }
 
 export async function verifyBrowserLaunch(): Promise<boolean> {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await getChromium().launch({ headless: true });
   try {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();

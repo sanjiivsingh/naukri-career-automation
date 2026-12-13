@@ -11,6 +11,7 @@
   "description": "carauto — your career. on autopilot. Cross-platform Naukri & LinkedIn resume updater and job application assistant",
   "scripts": {
     "build": "esbuild src/cli/carauto.ts --bundle --platform=node --format=cjs --outfile=dist/cli/carauto.cjs --external:playwright --external:playwright-core --external:unpdf && node -e \"require('fs').chmodSync('dist/cli/carauto.cjs', 0o755)\"",
+    "build:sea": "esbuild src/cli/carauto.ts --bundle --platform=node --format=cjs --outfile=dist/cli/carauto.cjs --external:playwright --external:playwright-core",
     "carauto": "tsx src/cli/carauto.ts",
     "setup": "tsx src/cli/carauto.ts setup",
     "start": "tsx src/index.ts",
