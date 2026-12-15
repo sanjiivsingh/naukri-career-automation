@@ -505,7 +505,7 @@ async function processSingleJob(
 
     const alreadyAppliedBtn = await firstVisible([
       jobPage.locator("button:has-text('Applied')"),
-      jobPage.locator("span.already-applied, .applied-status"),
+      jobPage.locator("span.already-applied, .applied-status, [class*='already-applied'], [class*='appliedStatus']"),
     ]);
     if (alreadyAppliedBtn) {
       return { status: "already_applied", reason: "Already applied on Naukri" };
@@ -575,23 +575,40 @@ async function processSingleJob(
       return { status: "applied", reason: "Application submitted after screening answers" };
     }
 
-    const bodyText = (
-      await jobPage
-        .locator("body")
-        .innerText()
-        .catch(() => "")
-    ).slice(0, 8000);
+    // Poll briefly for Naukri's async UI confirmation (toast, badge, or replaced Apply button)
+    let appliedIndicator = null;
+    let bodyText = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      bodyText = (
+        await jobPage
+          .locator("body")
+          .innerText()
+          .catch(() => "")
+      ).slice(0, 8000);
 
-    const appliedIndicator = await firstVisible([
-      jobPage.locator("button:has-text('Applied')"),
-      jobPage.getByText(/successfully applied|you have applied|application submitted/i).first(),
-    ]);
+      appliedIndicator = await firstVisible([
+        jobPage.locator("button:has-text('Applied')"),
+        jobPage.locator("span.already-applied, .applied-status, [class*='already-applied'], [class*='appliedStatus']"),
+        jobPage.getByText(/successfully applied|you have applied|application submitted|applied just now|applied today/i).first(),
+      ]);
 
-    if (
-      appliedIndicator ||
-      /successfully applied|you have applied|application submitted/i.test(bodyText)
-    ) {
-      return { status: "applied", reason: "UI confirmation verified on Naukri" };
+      if (
+        appliedIndicator ||
+        /successfully applied|you have applied|application submitted|applied just now/i.test(bodyText)
+      ) {
+        return { status: "applied", reason: "UI confirmation verified on Naukri" };
+      }
+
+      if (applyResp?.status() === 200) {
+        const applyStillVisible = await applyBtn.isVisible().catch(() => false);
+        if (!applyStillVisible) {
+          return {
+            status: "applied",
+            reason: "Confirmed on Naukri (Apply button replaced after HTTP 200)",
+          };
+        }
+      }
+      await jobPage.waitForTimeout(1000);
     }
 
     if (applyResp?.status() === 200) {

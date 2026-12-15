@@ -53,6 +53,19 @@ test("resolveCandidateAnswer uses smart screeningDefaults and respects user over
   );
   assert.equal(shiftsOverride.resolved, true);
   assert.equal(shiftsOverride.value, "No");
+
+  const salutation = resolveCandidateAnswer("Salutation", profile, resumeText);
+  assert.equal(salutation.resolved, true);
+  assert.equal(salutation.value, "Mr.");
+
+  profile.relevantExperienceYears = makeField(5, "CONFIRMED", 1);
+  const onPremK8s = resolveCandidateAnswer(
+    "How many years of experience do you have in On-prem Kubernetes?",
+    profile,
+    resumeText,
+  );
+  assert.equal(onPremK8s.resolved, true);
+  assert.equal(onPremK8s.value, "5");
 });
 
 test("resolveCandidateAnswer derives serving notice from confirmed notice period and reuses fuzzy remembered answers", () => {
