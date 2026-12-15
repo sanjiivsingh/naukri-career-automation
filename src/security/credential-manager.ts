@@ -20,6 +20,11 @@ export function maskSecret(value: string | undefined): string {
   return `${value.slice(0, 2)}****${value.slice(-2)}`;
 }
 
+export function maskCompletely(value: string | undefined): string {
+  if (!value) return "(not set)";
+  return "********";
+}
+
 function getFallbackKey(): Buffer {
   const seed = `${os.hostname()}:${os.userInfo().username}:CARAuto-v3`;
   return crypto.createHash("sha256").update(seed).digest();

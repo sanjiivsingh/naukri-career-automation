@@ -23,7 +23,7 @@ import {
   removePauseFlag,
   type ScheduleKind,
 } from "../scheduler.js";
-import { CredentialManager, maskSecret } from "../security/credential-manager.js";
+import { CredentialManager, maskCompletely } from "../security/credential-manager.js";
 import {
   countAppliedToday,
   ensureStateDir,
@@ -663,7 +663,7 @@ async function cmdDoctor(): Promise<void> {
   const user = (await creds.getSecret("NAUKRI_USERNAME")) || process.env.NAUKRI_USERNAME;
   const pass = (await creds.getSecret("NAUKRI_PASSWORD")) || process.env.NAUKRI_PASSWORD;
   if (user && pass) {
-    ok(`Credentials: ${maskSecret(user)} / ${maskSecret(pass)}`);
+    ok(`Credentials: ${maskCompletely(user)} / ${maskCompletely(pass)}`);
   } else if (process.argv.includes("--ci")) {
     warn("Credentials: skipped in --ci mode");
   } else {
@@ -794,7 +794,8 @@ async function main(): Promise<void> {
     return executeAutomationRun({
       mode: "full",
       dryRun: args.includes("--dry-run"),
-      sendReport: args.includes("--send-report"),
+      sendReport: true,
+      force: true,
     });
   }
   if (cmd === "run") {

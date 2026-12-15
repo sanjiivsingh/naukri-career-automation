@@ -54,6 +54,7 @@ export interface RunOptions {
   dryRun?: boolean;
   sendReport?: boolean;
   refreshResumeOnly?: boolean;
+  force?: boolean;
 }
 
 export async function listResumesForCli(): Promise<{
@@ -222,16 +223,15 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
 
     await profileManager.save(profileData);
 
-    const resumeDoneToday = await hasDailyMarker(config.stateDir, "resume", today);
-    const applyDoneThisSlot = await hasSlotMarker(config.stateDir, "apply", today, slot);
-    const linkedinDoneThisSlot = await hasSlotMarker(
-      config.stateDir,
-      "linkedin",
-      today,
-      slot,
-    );
+    const forceRun = Boolean(options.force);
+    const resumeDoneToday = !forceRun && (await hasDailyMarker(config.stateDir, "resume", today));
+    const applyDoneThisSlot = !forceRun && (await hasSlotMarker(config.stateDir, "apply", today, slot));
+    const linkedinDoneThisSlot =
+      !forceRun &&
+      (await hasSlotMarker(config.stateDir, "linkedin", today, slot));
 
     if (
+      !forceRun &&
       !options.refreshResumeOnly &&
       options.mode === "full" &&
       (!config.resumeUpdateEnabled || resumeDoneToday) &&
