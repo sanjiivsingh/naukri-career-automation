@@ -112,8 +112,12 @@ async function hydrateConfigFromStores(
     minMatchScore: profile.automation.minMatchScore || base.minMatchScore,
     jobFreshnessDays: profile.automation.maxFreshnessDays || base.jobFreshnessDays,
     maxAppliesPerDay: profile.automation.naukriDailyCap || base.maxAppliesPerDay,
-    linkedinMaxAppliesPerDay:
-      profile.automation.linkedinDailyCap || base.linkedinMaxAppliesPerDay,
+    linkedinMaxAppliesPerDay: Math.min(
+      50,
+      profile.automation.linkedinDailyCap && profile.automation.linkedinDailyCap > 5
+        ? profile.automation.linkedinDailyCap
+        : base.linkedinMaxAppliesPerDay,
+    ),
   };
 }
 
@@ -345,31 +349,27 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
     }
 
     if (!config.dryRun && !options.refreshResumeOnly) {
-      const forceReport = Boolean(options.sendReport);
-      const emailSentToday = await hasDailyMarker(config.stateDir, "email", today);
-      if (forceReport || (slot === "pm" && !emailSentToday)) {
-        const appliedToday = await getAppliedJobsForDate(config.stateDir, today);
-        const allJobsToday = await getAllJobsForDate(config.stateDir, today);
-        const marketInsights = await buildMarketInsights(
-          config.stateDir,
-          parsedResume,
-          today,
-        );
-        const sent = await sendRunReport(config, {
-          date: today,
-          slot,
-          resumeFilename: resume.filename,
-          resumeStatus,
-          naukriAppliedThisRun,
-          linkedinAppliedThisRun,
-          appliedToday,
-          allJobsToday,
-          marketInsights,
-          errors: runErrors,
-        });
-        if (sent) {
-          await writeDailyMarker(config.stateDir, "email", today);
-        }
+      const appliedToday = await getAppliedJobsForDate(config.stateDir, today);
+      const allJobsToday = await getAllJobsForDate(config.stateDir, today);
+      const marketInsights = await buildMarketInsights(
+        config.stateDir,
+        parsedResume,
+        today,
+      );
+      const sent = await sendRunReport(config, {
+        date: today,
+        slot,
+        resumeFilename: resume.filename,
+        resumeStatus,
+        naukriAppliedThisRun,
+        linkedinAppliedThisRun,
+        appliedToday,
+        allJobsToday,
+        marketInsights,
+        errors: runErrors,
+      });
+      if (sent) {
+        await writeDailyMarker(config.stateDir, "email", today);
       }
     }
   } finally {

@@ -127,7 +127,7 @@ export function createEmptyProfile(): CandidateProfile {
       naukriEnabled: true,
       linkedinEnabled: true,
       naukriDailyCap: 10,
-      linkedinDailyCap: 5,
+      linkedinDailyCap: 25,
       minMatchScore: 30,
       maxFreshnessDays: 15,
       scheduleKind: "startup_daily",

@@ -86,9 +86,9 @@ export function loadConfig(): AppConfig {
     autoApplyEnabled: parseBool(process.env.AUTO_APPLY_ENABLED, true),
     linkedinEnabled: parseBool(process.env.LINKEDIN_ENABLED, true),
     linkedinLocation: process.env.LINKEDIN_LOCATION?.trim() || "India",
-    linkedinMaxAppliesPerDay: parsePositiveInt(
-      process.env.LINKEDIN_MAX_APPLIES_PER_DAY,
-      5,
+    linkedinMaxAppliesPerDay: Math.min(
+      50,
+      parsePositiveInt(process.env.LINKEDIN_MAX_APPLIES_PER_DAY, 25),
     ),
     dryRun: cliDryRun || parseBool(process.env.DRY_RUN, false),
     headless: cliVisible ? false : parseBool(process.env.HEADLESS, true),

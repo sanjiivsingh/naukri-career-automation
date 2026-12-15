@@ -117,6 +117,7 @@ function buildLinkedInSearchUrl(keyword: string, config: AppConfig): string {
     location: config.linkedinLocation,
     f_TPR: "r604800", // Past week (7 days)
     f_AL: "true", // Easy Apply only
+    sortBy: "DD", // Most recent / latest jobs first
   });
   return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
 }
@@ -131,6 +132,16 @@ async function extractLinkedInCards(page: Page): Promise<JobListing[]> {
 
     const results: JobListing[] = [];
     for (const card of cards) {
+      const footerText =
+        (
+          card.querySelector(
+            ".job-card-container__footer-job-state, .job-card-container__footer-item, .job-card-list__footer-wrapper",
+          ) as HTMLElement | null
+        )?.textContent
+          ?.replace(/\s+/g, " ")
+          .trim() ?? "";
+      if (/\bapplied\b/i.test(footerText)) continue;
+
       const id =
         card.getAttribute("data-occludable-job-id")?.trim() ||
         card.getAttribute("data-job-id")?.trim() ||
@@ -217,7 +228,10 @@ async function applyLinkedInJob(
   await page.waitForTimeout(2000);
 
   const alreadyApplied = await firstVisible([
-    page.getByText(/applied\s+\d+|application\s+submitted/i).first(),
+    page.locator('.artdeco-inline-feedback:has-text("Applied")').first(),
+    page.locator('.jobs-s-apply:has-text("Applied")').first(),
+    page.getByRole("button", { name: /^applied$/i }).first(),
+    page.getByText(/\b(applied(\s+(today|yesterday|\d+|on\s+))?|application\s+submitted|you\s+applied)\b/i).first(),
   ]);
   if (alreadyApplied) {
     return { status: "already_applied", reason: "Already applied on LinkedIn" };
@@ -354,6 +368,12 @@ export async function runLinkedInAutomation(
       log(`LinkedIn searching (past 7 days, Easy Apply): "${keyword}"`);
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
       await page.waitForTimeout(2500);
+      await page.evaluate(() => {
+        const list = document.querySelector(".jobs-search-results-list, .scaffold-layout__list");
+        if (list) list.scrollBy(0, 1800);
+        else window.scrollBy(0, 1800);
+      });
+      await page.waitForTimeout(1200);
 
       const cards = await extractLinkedInCards(page);
       log(`LinkedIn found ${cards.length} Easy Apply cards for "${keyword}".`);
