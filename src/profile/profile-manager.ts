@@ -25,6 +25,10 @@ export class ProfileManager {
         ...fallback.automation,
         ...(loaded.automation ?? {}),
       },
+      screeningDefaults: {
+        ...fallback.screeningDefaults,
+        ...(loaded.screeningDefaults ?? {}),
+      },
       rememberedAnswers: loaded.rememberedAnswers ?? {},
     };
   }

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { BrowserContext, Page } from "playwright";
+import { recordUnansweredQuestion } from "./application/unanswered-store.js";
+import type { ScreeningInteractionContext } from "./apply-jobs.js";
 import { getChromium } from "./runtime/playwright-loader.js";
 import {
   firstVisible,
@@ -14,6 +16,8 @@ import {
 import type { AppConfig } from "./config.js";
 import { scoreJobMatch, type JobListing } from "./job-matcher.js";
 import { log, logWarn } from "./logger.js";
+import { promptSemiQuestion } from "./modes/semi/question-interaction.js";
+import { matchBestOption, resolveCandidateAnswer } from "./profile/answer-resolver.js";
 import type { ResumeProfile } from "./resume-parser.js";
 import type { ResolvedResume } from "./resume.js";
 import {
@@ -190,10 +194,77 @@ async function dismissEasyApplyModal(page: Page): Promise<void> {
   }
 }
 
-async function fillLinkedInInputs(page: Page, config: AppConfig): Promise<void> {
+async function resolveOrPromptLinkedInField(
+  questionText: string,
+  options: string[],
+  job: JobListing,
+  config: AppConfig,
+  resumeRawText: string,
+  screeningCtx?: ScreeningInteractionContext,
+): Promise<string | null> {
+  if (screeningCtx) {
+    const res = resolveCandidateAnswer(
+      questionText,
+      screeningCtx.candidateProfile,
+      resumeRawText,
+      "linkedin",
+    );
+    if (res.resolved && res.value) {
+      return res.value;
+    }
+    if (
+      screeningCtx.mode === "semi" &&
+      screeningCtx.rl &&
+      screeningCtx.profileManager
+    ) {
+      const semi = await promptSemiQuestion(
+        screeningCtx.rl,
+        job.title,
+        job.company,
+        questionText,
+        options.slice(0, 10),
+        res.reason,
+        screeningCtx.candidateProfile,
+        screeningCtx.profileManager,
+        "linkedin",
+      );
+      if (semi.action === "answered" && semi.answer) {
+        return semi.answer;
+      }
+    }
+    if (!config.dryRun) {
+      await recordUnansweredQuestion(config.stateDir, {
+        question: questionText,
+        options: options.slice(0, 10),
+        platform: "linkedin",
+        jobTitle: job.title,
+        company: job.company,
+        reason: res.reason,
+      }).catch(() => {});
+    }
+    return null;
+  }
+
+  if (/experience|years|how many/i.test(questionText)) {
+    return String(config.experienceYears);
+  }
+  if (/notice/i.test(questionText)) {
+    return String(config.noticePeriodDays);
+  }
+  return null;
+}
+
+async function fillLinkedInInputs(
+  page: Page,
+  job: JobListing,
+  config: AppConfig,
+  resumeRawText: string,
+  screeningCtx?: ScreeningInteractionContext,
+): Promise<void> {
   const modal = page.locator(".jobs-easy-apply-modal").first();
   if ((await modal.count()) === 0) return;
 
+  // 1. Text / Number inputs
   const inputs = modal.locator(
     "input[type='text']:not([disabled]), input[type='number']:not([disabled])",
   );
@@ -210,11 +281,115 @@ async function fillLinkedInInputs(page: Page, config: AppConfig): Promise<void> 
       const label = modal.locator(`label[for="${id}"]`).first();
       labelText += " " + (await label.innerText().catch(() => ""));
     }
+    labelText = labelText.replace(/\s+/g, " ").trim();
+    if (!labelText) continue;
 
-    if (/experience|years|how many/i.test(labelText)) {
-      await input.fill(String(config.experienceYears));
-    } else if (/notice/i.test(labelText)) {
-      await input.fill(String(config.noticePeriodDays));
+    const answer = await resolveOrPromptLinkedInField(
+      labelText,
+      [],
+      job,
+      config,
+      resumeRawText,
+      screeningCtx,
+    );
+    if (answer) {
+      const inputType = await input.getAttribute("type").catch(() => "text");
+      const cleanVal =
+        inputType === "number" ? answer.replace(/[^0-9.]/g, "") || answer : answer;
+      await input.fill(cleanVal).catch(() => {});
+    }
+  }
+
+  // 2. <select> dropdowns
+  const selects = modal.locator("select:not([disabled])");
+  const selectCount = await selects.count();
+  for (let i = 0; i < Math.min(selectCount, 10); i++) {
+    const sel = selects.nth(i);
+    if (!(await sel.isVisible().catch(() => false))) continue;
+    const current = (await sel.inputValue().catch(() => "")).trim();
+    if (current && !/^select/i.test(current)) continue;
+
+    const id = await sel.getAttribute("id");
+    let labelText = (await sel.getAttribute("aria-label").catch(() => "")) ?? "";
+    if (id) {
+      const label = modal.locator(`label[for="${id}"]`).first();
+      labelText += " " + (await label.innerText().catch(() => ""));
+    }
+    labelText = labelText.replace(/\s+/g, " ").trim();
+    const optTexts = (
+      await sel.locator("option").allInnerTexts().catch(() => [])
+    )
+      .map((s) => s.trim())
+      .filter((s) => s && !/^select\b/i.test(s));
+    if (!labelText || optTexts.length === 0) continue;
+
+    const desired = await resolveOrPromptLinkedInField(
+      labelText,
+      optTexts,
+      job,
+      config,
+      resumeRawText,
+      screeningCtx,
+    );
+    if (desired) {
+      const matched = matchBestOption(desired, optTexts, labelText);
+      if (matched) {
+        await sel.selectOption({ label: matched }).catch(() => {});
+      }
+    }
+  }
+
+  // 3. Radio button fieldsets
+  const fieldsets = modal.locator("fieldset");
+  const fsCount = await fieldsets.count();
+  for (let i = 0; i < Math.min(fsCount, 10); i++) {
+    const fs = fieldsets.nth(i);
+    if (!(await fs.isVisible().catch(() => false))) continue;
+    const checked = await fs.locator("input[type='radio']:checked").count().catch(() => 0);
+    if (checked > 0) continue;
+
+    const questionText = (
+      await fs.locator("legend, span[aria-hidden='true']").first().innerText().catch(() => "")
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    const radioLabels = (
+      await fs.locator("label").allInnerTexts().catch(() => [])
+    )
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (!questionText || radioLabels.length === 0) continue;
+
+    const desired = await resolveOrPromptLinkedInField(
+      questionText,
+      radioLabels,
+      job,
+      config,
+      resumeRawText,
+      screeningCtx,
+    );
+    if (desired) {
+      const matched = matchBestOption(desired, radioLabels, questionText);
+      if (matched) {
+        const idx = radioLabels.indexOf(matched);
+        if (idx >= 0) {
+          await fs.locator("label").nth(idx).click().catch(() => {});
+        }
+      }
+    }
+  }
+
+  // 4. Consent / terms checkboxes
+  const checkboxes = modal.locator("input[type='checkbox']:not(:checked)");
+  const cbCount = await checkboxes.count();
+  for (let i = 0; i < Math.min(cbCount, 5); i++) {
+    const cb = checkboxes.nth(i);
+    const id = await cb.getAttribute("id");
+    const labelText = id
+      ? await modal.locator(`label[for="${id}"]`).first().innerText().catch(() => "")
+      : "";
+    if (/agree|consent|confirm|terms|privacy|acknowledge/i.test(labelText)) {
+      await cb.check({ force: true }).catch(() => {});
     }
   }
 }
@@ -223,6 +398,8 @@ async function applyLinkedInJob(
   page: Page,
   job: JobListing,
   config: AppConfig,
+  resumeRawText: string,
+  screeningCtx?: ScreeningInteractionContext,
 ): Promise<{ status: JobOutcomeStatus; reason: string }> {
   await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: 45000 });
   await page.waitForTimeout(2000);
@@ -257,7 +434,7 @@ async function applyLinkedInJob(
   await page.waitForTimeout(1500);
 
   for (let step = 0; step < 6; step++) {
-    await fillLinkedInInputs(page, config);
+    await fillLinkedInInputs(page, job, config, resumeRawText, screeningCtx);
 
     const submitBtn = await firstVisible([
       page.getByRole("button", { name: /submit application/i }),
@@ -317,6 +494,7 @@ export async function runLinkedInAutomation(
   resume: ResolvedResume,
   profile: ResumeProfile,
   config: AppConfig,
+  screeningCtx?: ScreeningInteractionContext,
 ): Promise<void> {
   const profileDir = getLinkedInProfileDir(config.stateDir);
   let context: BrowserContext | undefined;
@@ -412,7 +590,7 @@ export async function runLinkedInAutomation(
       if (count >= remainingCap) break;
 
       log(`LinkedIn [${match.score}/100] "${job.title}" @ ${job.company}`);
-      const outcome = await applyLinkedInJob(page, job, config);
+      const outcome = await applyLinkedInJob(page, job, config, profile.rawText, screeningCtx);
       log(`LinkedIn outcome: ${outcome.status} — ${outcome.reason}`);
 
       if (outcome.status === "applied" || outcome.status === "dry_run_match") {

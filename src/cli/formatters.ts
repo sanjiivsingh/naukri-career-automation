@@ -68,10 +68,10 @@ Core Commands:
   carauto help                  Show this help message
 
 Useful Commands:
-  carauto profile [show|edit|audit]
-                                View, edit, or audit candidate profile provenance
-  carauto resumes [list|select|validate|status|refresh]
-                                Manage and standardize resume PDFs
+  carauto profile [show|edit|defaults|answer|audit]
+                                View, edit, set screening defaults, or answer skipped questions
+  carauto resumes [list|select|add|validate|status|refresh]
+                                Manage, import, and standardize resume PDFs
   carauto jobs                  Search and rank matching jobs (dry-run)
   carauto apps                  List tracked job applications
   carauto report                Send daily digest report email

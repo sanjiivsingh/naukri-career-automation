@@ -7,6 +7,10 @@ import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../config.js";
+import {
+  loadUnansweredQuestions,
+  removeUnansweredQuestion,
+} from "../application/unanswered-store.js";
 import { sendRunReport } from "../mailer.js";
 import { executeAutomationRun, listResumesForCli } from "../modes/runner.js";
 import { ProfileManager } from "../profile/profile-manager.js";
@@ -523,6 +527,94 @@ async function cmdProfile(sub?: string): Promise<void> {
 
       await pm.save(profile);
       ok("Candidate profile updated.");
+    } finally {
+      rl.close();
+    }
+    return;
+  }
+
+  if (sub === "defaults") {
+    const rl = readline.createInterface({ input, output });
+    try {
+      heading("Smart Screening Defaults (used when resume/portal has no answer)");
+      const d = profile.screeningDefaults;
+      const yn = (b: boolean) => (b ? "yes" : "no");
+      const validYn = (v: string) =>
+        /^(y|yes|n|no)$/i.test(v) ? null : "Enter yes or no.";
+
+      const wfo = await promptText(rl, "Willing for WFO / Onsite / Hybrid? (yes/no)", {
+        defaultValue: yn(d.willingForWfoOnsite),
+        required: true,
+        validate: validYn,
+      });
+      const shifts = await promptText(rl, "Willing for 24x7 / Rotational / Night shifts? (yes/no)", {
+        defaultValue: yn(d.willingForShifts),
+        required: true,
+        validate: validYn,
+      });
+      const reloc = await promptText(rl, "Willing to relocate to preferred locations? (yes/no)", {
+        defaultValue: yn(d.willingForRelocation),
+        required: true,
+        validate: validYn,
+      });
+      const auth = await promptText(rl, "Legally authorized to work (no visa sponsorship needed)? (yes/no)", {
+        defaultValue: yn(d.workAuthorized),
+        required: true,
+        validate: validYn,
+      });
+      const bgv = await promptText(rl, "Consent to background / drug verification? (yes/no)", {
+        defaultValue: yn(d.backgroundCheckConsent),
+        required: true,
+        validate: validYn,
+      });
+
+      profile.screeningDefaults = {
+        ...d,
+        willingForWfoOnsite: /^y/i.test(wfo),
+        willingForShifts: /^y/i.test(shifts),
+        willingForRelocation: /^y/i.test(reloc),
+        workAuthorized: /^y/i.test(auth),
+        backgroundCheckConsent: /^y/i.test(bgv),
+      };
+      await pm.save(profile);
+      ok("Smart screening defaults saved.");
+    } finally {
+      rl.close();
+    }
+    return;
+  }
+
+  if (sub === "answer") {
+    const pending = await loadUnansweredQuestions(paths.state);
+    if (pending.length === 0) {
+      ok("No unanswered screening questions pending!");
+      return;
+    }
+    const rl = readline.createInterface({ input, output });
+    try {
+      heading(`Answer Unanswered Questions (${pending.length} pending)`);
+      for (const item of pending) {
+        console.log(`\n  [${item.platform}] ${item.jobTitle} @ ${item.company}`);
+        console.log(`  Question: ${item.question}`);
+        if (item.options.length > 0) {
+          console.log(`  Options : ${item.options.join(" | ")}`);
+        }
+        const ans = await promptText(rl, "Your answer (Enter to skip)", {
+          required: false,
+        });
+        if (!ans) continue;
+        profile.rememberedAnswers[item.questionKey] = {
+          questionKey: item.questionKey,
+          questionSample: item.question,
+          answer: ans,
+          scope: "global",
+          provenance: "CONFIRMED",
+          updatedAt: new Date().toISOString(),
+        };
+        await removeUnansweredQuestion(paths.state, item.questionKey);
+        ok(`Saved answer for future Naukri & LinkedIn applications.`);
+      }
+      await pm.save(profile);
     } finally {
       rl.close();
     }

@@ -1,9 +1,22 @@
+import type readline from "node:readline/promises";
 import type { BrowserContext, Page } from "playwright";
+import { recordUnansweredQuestion } from "./application/unanswered-store.js";
 import { checkSecurityChallenge, firstVisible, humanDelay } from "./browser.js";
 import type { AppConfig } from "./config.js";
 import { scoreJobMatch, type JobListing } from "./job-matcher.js";
 import { log, logWarn } from "./logger.js";
+import { promptSemiQuestion } from "./modes/semi/question-interaction.js";
+import { matchBestOption, resolveCandidateAnswer } from "./profile/answer-resolver.js";
+import type { ProfileManager } from "./profile/profile-manager.js";
+import type { CandidateProfile } from "./profile/profile-schema.js";
 import type { ResumeProfile } from "./resume-parser.js";
+
+export interface ScreeningInteractionContext {
+  mode: "semi" | "full";
+  candidateProfile: CandidateProfile;
+  profileManager?: ProfileManager;
+  rl?: readline.Interface;
+}
 import {
   countAppliedToday,
   getLocalDateString,
@@ -181,6 +194,8 @@ async function tryFillNaukriScreening(
   jobPage: Page,
   profile: ResumeProfile,
   config: AppConfig,
+  job?: JobListing,
+  screeningCtx?: ScreeningInteractionContext,
 ): Promise<ScreeningResult> {
   const deadline = Date.now() + 18000;
 
@@ -236,8 +251,42 @@ async function tryFillNaukriScreening(
           : (await inputEl.innerText().catch(() => "")).trim();
 
       if (!currentVal) {
-        const answer = resolveScreeningAnswer(questionText, profile, config);
+        const smartRes = screeningCtx
+          ? resolveCandidateAnswer(
+              questionText,
+              screeningCtx.candidateProfile,
+              profile.rawText,
+              "naukri",
+            )
+          : null;
+        let answer = smartRes?.resolved ? smartRes.value : resolveScreeningAnswer(questionText, profile, config);
+        if (!answer && screeningCtx?.mode === "semi" && screeningCtx.rl && screeningCtx.profileManager && job) {
+          const semi = await promptSemiQuestion(
+            screeningCtx.rl,
+            job.title,
+            job.company,
+            questionText,
+            optionTexts.slice(0, 10),
+            smartRes?.reason ?? "No verified profile answer",
+            screeningCtx.candidateProfile,
+            screeningCtx.profileManager,
+            "naukri",
+          );
+          if (semi.action === "answered" && semi.answer) {
+            answer = semi.answer;
+          }
+        }
         if (!answer) {
+          if (job && !config.dryRun) {
+            await recordUnansweredQuestion(config.stateDir, {
+              question: questionText,
+              options: optionTexts.slice(0, 10),
+              platform: "naukri",
+              jobTitle: job.title,
+              company: job.company,
+              reason: smartRes?.reason ?? "No verified profile answer",
+            }).catch(() => {});
+          }
           return {
             filled: false,
             unansweredQuestion: questionText.slice(0, 220),
@@ -347,7 +396,53 @@ async function tryFillNaukriScreening(
 
     void optionLocators;
 
+    if (!answered && screeningCtx && optionTexts.length > 0) {
+      const smartOpt = resolveCandidateAnswer(
+        questionText,
+        screeningCtx.candidateProfile,
+        profile.rawText,
+        "naukri",
+      );
+      let desired = smartOpt.resolved ? smartOpt.value : null;
+      if (!desired && screeningCtx.mode === "semi" && screeningCtx.rl && screeningCtx.profileManager && job) {
+        const semi = await promptSemiQuestion(
+          screeningCtx.rl,
+          job.title,
+          job.company,
+          questionText,
+          optionTexts.slice(0, 10),
+          smartOpt.reason,
+          screeningCtx.candidateProfile,
+          screeningCtx.profileManager,
+          "naukri",
+        );
+        if (semi.action === "answered" && semi.answer) {
+          desired = semi.answer;
+        }
+      }
+      if (desired) {
+        const matchedOpt = matchBestOption(desired, optionTexts, questionText);
+        if (matchedOpt) {
+          const idx = optionTexts.indexOf(matchedOpt);
+          if (idx >= 0) {
+            await drawer.locator("label").nth(idx).click().catch(() => {});
+            answered = true;
+          }
+        }
+      }
+    }
+
     if (!answered) {
+      if (job && !config.dryRun) {
+        await recordUnansweredQuestion(config.stateDir, {
+          question: questionText,
+          options: optionTexts.slice(0, 10),
+          platform: "naukri",
+          jobTitle: job.title,
+          company: job.company,
+          reason: "No matching profile answer or option",
+        }).catch(() => {});
+      }
       return {
         filled: false,
         unansweredQuestion: questionText.slice(0, 220),
@@ -390,6 +485,7 @@ async function processSingleJob(
   job: JobListing,
   profile: ResumeProfile,
   config: AppConfig,
+  screeningCtx?: ScreeningInteractionContext,
 ): Promise<{
   status: JobOutcomeStatus;
   reason: string;
@@ -467,7 +563,7 @@ async function processSingleJob(
     ]);
 
     if (questionnaire) {
-      const screening = await tryFillNaukriScreening(jobPage, profile, config);
+      const screening = await tryFillNaukriScreening(jobPage, profile, config, job, screeningCtx);
       if (!screening.filled) {
         return {
           status: "skipped_questionnaire",
@@ -520,6 +616,7 @@ export async function runAutoApply(
   page: Page,
   profile: ResumeProfile,
   config: AppConfig,
+  screeningCtx?: ScreeningInteractionContext,
 ): Promise<ApplySummary> {
   const today = getLocalDateString();
   const store = await loadAppliedJobs(config.stateDir);
@@ -632,7 +729,7 @@ export async function runAutoApply(
     );
 
     try {
-      const outcome = await processSingleJob(context, job, profile, config);
+      const outcome = await processSingleJob(context, job, profile, config, screeningCtx);
 
       if (outcome.status === "applied") summary.applied++;
       else if (outcome.status === "dry_run_match") dryRunMatched++;

@@ -133,6 +133,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
   }
 
   const lock = await acquireProcessLock(paths.state);
+  let rl: readline.Interface | undefined;
   try {
     const baseConfig = loadConfig();
     if (options.dryRun) baseConfig.dryRun = true;
@@ -168,7 +169,6 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
     const fallbackRole = config.jobKeywords[0] ?? "DevOps";
 
     let selectPdfCallback: ((candidates: string[]) => Promise<string>) | undefined;
-    let rl: readline.Interface | undefined;
 
     if (options.mode === "semi") {
       rl = readline.createInterface({ input, output });
@@ -223,9 +223,14 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
         config.jobLocations = locInput.split(",").map((s) => s.trim()).filter(Boolean);
         profileData.preferredLocations = makeField(config.jobLocations, "CONFIRMED", 1);
       }
-      rl.close();
-      rl = undefined;
     }
+
+    const screeningCtx = {
+      mode: options.mode,
+      candidateProfile: profileData,
+      profileManager,
+      rl,
+    };
 
     await profileManager.save(profileData);
 
@@ -305,7 +310,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
         }
 
         if (!options.refreshResumeOnly && config.autoApplyEnabled && (!applyDoneThisSlot || options.mode === "semi")) {
-          const summary = await runAutoApply(context, page, parsedResume, config);
+          const summary = await runAutoApply(context, page, parsedResume, config, screeningCtx);
           naukriAppliedThisRun = summary.applied;
           log(
             `Naukri summary: searched=${summary.searched}, eligible=${summary.eligible}, ` +
@@ -338,7 +343,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
         const before = (await getAppliedJobsForDate(config.stateDir, today)).filter(
           (j) => j.jobId.startsWith("li:"),
         ).length;
-        await runLinkedInAutomation(resume, parsedResume, config);
+        await runLinkedInAutomation(resume, parsedResume, config, screeningCtx);
         const after = (await getAppliedJobsForDate(config.stateDir, today)).filter(
           (j) => j.jobId.startsWith("li:"),
         ).length;
@@ -378,6 +383,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
       }
     }
   } finally {
+    rl?.close();
     await lock.release();
   }
 }

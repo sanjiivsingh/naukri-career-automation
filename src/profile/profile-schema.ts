@@ -39,6 +39,14 @@ export interface CandidateProfile {
   holdingOffer: TrackedField<boolean>;
   selectedResumePath: TrackedField<string>;
   rememberedAnswers: Record<string, RememberedAnswer>;
+  screeningDefaults: {
+    workAuthorized: boolean;
+    willingForWfoOnsite: boolean;
+    willingForShifts: boolean;
+    willingForRelocation: boolean;
+    backgroundCheckConsent: boolean;
+    defaultNoticePeriodDays: number;
+  };
   automation: {
     authorizedFullAuto: boolean;
     requirePerJobApproval: boolean;
@@ -121,6 +129,14 @@ export function createEmptyProfile(): CandidateProfile {
     holdingOffer: unknownField(),
     selectedResumePath: unknownField(),
     rememberedAnswers: {},
+    screeningDefaults: {
+      workAuthorized: true,
+      willingForWfoOnsite: true,
+      willingForShifts: true,
+      willingForRelocation: true,
+      backgroundCheckConsent: true,
+      defaultNoticePeriodDays: 0,
+    },
     automation: {
       authorizedFullAuto: false,
       requirePerJobApproval: false,

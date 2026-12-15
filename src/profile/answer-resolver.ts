@@ -25,7 +25,7 @@ export function resolveCandidateAnswer(
 ): AnswerResolution {
   const key = normalizeQuestionKey(questionText);
 
-  // 1. Check explicitly remembered answers first
+  // 1. Check explicitly remembered answers first (exact or high-overlap fuzzy match)
   const remembered = profile.rememberedAnswers[key];
   if (
     remembered &&
@@ -39,6 +39,30 @@ export function resolveCandidateAnswer(
       questionKey: key,
       reason: "Matched remembered user answer",
     };
+  }
+
+  const keyTokens = new Set(key.split(" ").filter((t) => t.length > 2));
+  if (keyTokens.size >= 3) {
+    for (const entry of Object.values(profile.rememberedAnswers)) {
+      if (entry.scope !== "global" && entry.scope !== platform) continue;
+      if (!entry.answer.trim()) continue;
+      const entryTokens = new Set(entry.questionKey.split(" ").filter((t) => t.length > 2));
+      if (entryTokens.size === 0) continue;
+      let overlap = 0;
+      for (const tok of keyTokens) {
+        if (entryTokens.has(tok)) overlap++;
+      }
+      const jaccard = overlap / (keyTokens.size + entryTokens.size - overlap);
+      if (overlap >= 3 && jaccard >= 0.65) {
+        return {
+          resolved: true,
+          value: entry.answer,
+          provenance: entry.provenance,
+          questionKey: key,
+          reason: "Matched similar remembered user answer",
+        };
+      }
+    }
   }
 
   const q = questionText.toLowerCase();
@@ -107,6 +131,29 @@ export function resolveCandidateAnswer(
   }
 
   // 3. Notice period — only if CONFIRMED or EXTRACTED (never fabricated)
+  if (/currently\s*serving\s*notice|serving\s*notice\s*period/i.test(q)) {
+    if (
+      (profile.noticePeriodDays.provenance === "CONFIRMED" ||
+        profile.noticePeriodDays.provenance === "EXTRACTED") &&
+      profile.noticePeriodDays.value !== null
+    ) {
+      return {
+        resolved: true,
+        value: profile.noticePeriodDays.value === 0 ? "No" : "Yes",
+        provenance: profile.noticePeriodDays.provenance,
+        questionKey: key,
+        reason: "Derived from verified notice period",
+      };
+    }
+    return {
+      resolved: false,
+      value: null,
+      provenance: "UNKNOWN",
+      questionKey: key,
+      reason: "Notice period not confirmed by user",
+    };
+  }
+
   if (/notice\s*period|how soon|join/i.test(q)) {
     if (
       (profile.noticePeriodDays.provenance === "CONFIRMED" ||
@@ -153,7 +200,7 @@ export function resolveCandidateAnswer(
     };
   }
 
-  if (/willing to relocate|relocate|comfortable working from|work from office/i.test(q)) {
+  if (/willing to relocate|relocate|relocation/i.test(q)) {
     if (
       profile.willingToRelocate.provenance === "CONFIRMED" &&
       profile.willingToRelocate.value !== null
@@ -166,12 +213,68 @@ export function resolveCandidateAnswer(
         reason: "Confirmed relocation preference",
       };
     }
+    const defReloc = profile.screeningDefaults?.willingForRelocation ?? true;
     return {
-      resolved: false,
-      value: null,
-      provenance: "UNKNOWN",
+      resolved: true,
+      value: defReloc ? "Yes" : "No",
+      provenance: "INFERRED",
       questionKey: key,
-      reason: "Relocation preference not confirmed by user",
+      reason: "Smart screening default (editable via 'carauto profile defaults')",
+    };
+  }
+
+  if (/work(?:ing)?\s*from\s*office|\bwfo\b|onsite|on-site|hybrid|commute|living\s*in|travel\s*to\s*office/i.test(q)) {
+    const defWfo = profile.screeningDefaults?.willingForWfoOnsite ?? true;
+    return {
+      resolved: true,
+      value: defWfo ? "Yes" : "No",
+      provenance: "INFERRED",
+      questionKey: key,
+      reason: "Smart screening default (editable via 'carauto profile defaults')",
+    };
+  }
+
+  if (/rotational\s*shift|night\s*shift|24\s*x?\s*7|flexible\s*(?:with|for)?\s*shift|working\s*in\s*shifts/i.test(q)) {
+    const defShift = profile.screeningDefaults?.willingForShifts ?? true;
+    return {
+      resolved: true,
+      value: defShift ? "Yes" : "No",
+      provenance: "INFERRED",
+      questionKey: key,
+      reason: "Smart screening default (editable via 'carauto profile defaults')",
+    };
+  }
+
+  if (/require\s*(?:visa\s*)?sponsorship|need\s*sponsorship/i.test(q)) {
+    const auth = profile.screeningDefaults?.workAuthorized ?? true;
+    return {
+      resolved: true,
+      value: auth ? "No" : "Yes",
+      provenance: "INFERRED",
+      questionKey: key,
+      reason: "Smart screening default (editable via 'carauto profile defaults')",
+    };
+  }
+
+  if (/legally\s*authorized|authorized\s*to\s*work|eligible\s*to\s*work|work\s*permit/i.test(q)) {
+    const auth = profile.screeningDefaults?.workAuthorized ?? true;
+    return {
+      resolved: true,
+      value: auth ? "Yes" : "No",
+      provenance: "INFERRED",
+      questionKey: key,
+      reason: "Smart screening default (editable via 'carauto profile defaults')",
+    };
+  }
+
+  if (/background\s*(?:check|verification)|bgv|drug\s*(?:test|screen)|consent|terms\s*(?:and|&)\s*conditions/i.test(q)) {
+    const bgv = profile.screeningDefaults?.backgroundCheckConsent ?? true;
+    return {
+      resolved: true,
+      value: bgv ? "Yes" : "No",
+      provenance: "INFERRED",
+      questionKey: key,
+      reason: "Smart screening default (editable via 'carauto profile defaults')",
     };
   }
 
@@ -251,4 +354,75 @@ export function resolveCandidateAnswer(
     questionKey: key,
     reason: "No verified profile answer for this question",
   };
+}
+
+/**
+ * Matches a desired answer string against a list of UI option labels
+ * (radio buttons, pills, or <select> options).
+ */
+export function matchBestOption(
+  desiredValue: string,
+  options: string[],
+  questionText = "",
+): string | null {
+  const cleanOptions = options.map((o) => o.trim()).filter(Boolean);
+  if (cleanOptions.length === 0) return null;
+
+  const target = desiredValue.trim().toLowerCase();
+
+  // 1. Exact case-insensitive match
+  const exact = cleanOptions.find((o) => o.toLowerCase() === target);
+  if (exact) return exact;
+
+  // 2. Notice period special mapping ("0" -> "Available now" / "Immediate")
+  if (/notice|how soon|join/i.test(questionText) && (target === "0" || target === "immediate")) {
+    const imm = cleanOptions.find((o) =>
+      /available\s*now|immediate|0\s*days|0\s*-\s*15|less\s*than\s*15/i.test(o),
+    );
+    if (imm) return imm;
+  }
+
+  // 3. Yes / No semantic matching
+  if (target === "yes" || target === "true") {
+    const yesOpt = cleanOptions.find((o) =>
+      /^(?:yes|yeah|yep|i\s*agree|agree|comfortable|willing|available)\b/i.test(o),
+    );
+    if (yesOpt) return yesOpt;
+  }
+  if (target === "no" || target === "false") {
+    const noOpt = cleanOptions.find((o) =>
+      /^(?:no|nope|not\s*applicable|n\/a|none|no\s*experience)\b/i.test(o),
+    );
+    if (noOpt) return noOpt;
+  }
+
+  // 4. Numeric range matching (e.g. "5" -> "3-6 years", "4 - 6 yrs", "5+ years", "<6 years")
+  const num = Number(target.replace(/[^0-9.]/g, ""));
+  if (Number.isFinite(num) && /^\d+(?:\.\d+)?/.test(target)) {
+    for (const opt of cleanOptions) {
+      const range = opt.match(/(\d+(?:\.\d+)?)\s*(?:-|to|–)\s*(\d+(?:\.\d+)?)/i);
+      if (range) {
+        const low = Number(range[1]);
+        const high = Number(range[2]);
+        if (num >= low && num <= high) return opt;
+      }
+      const lt = opt.match(/(?:<|less\s*than|under)\s*(\d+(?:\.\d+)?)/i);
+      if (lt && num < Number(lt[1])) return opt;
+
+      const gte = opt.match(/(?:>|more\s*than|above)\s*(\d+(?:\.\d+)?)/i);
+      if (gte && num > Number(gte[1])) return opt;
+
+      const plus = opt.match(/(\d+(?:\.\d+)?)\s*\+/);
+      if (plus && num >= Number(plus[1])) return opt;
+
+      const exactNum = opt.match(/^\s*(\d+(?:\.\d+)?)\s*(?:yrs?|years?)?\s*$/i);
+      if (exactNum && Number(exactNum[1]) === num) return opt;
+    }
+  }
+
+  // 5. Substring match fallback
+  const sub = cleanOptions.find(
+    (o) => o.toLowerCase().includes(target) || target.includes(o.toLowerCase()),
+  );
+  return sub ?? null;
 }

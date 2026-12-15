@@ -146,8 +146,13 @@ Then run in your preferred mode:
    - Prevents concurrent runs via `carauto.lock` and uses atomic file writes.
 5. **Market Trends & Resume Insights**:
    - Scans discovered listings daily to highlight top in-demand skills, missing resume keywords, and tailored resume recommendations.
-6. **Self-Update (`carauto update`)**:
-   - Checks the latest GitHub Release, verifies SHA-256 checksums against `checksums.txt`, and updates the binary safely while preserving all user data.
+6. **Intelligent Screening Questionnaire Engine (`v3.1.0+`)**:
+   - **4-Tier Resolution**: Resolves recruiter questions across **Remembered Answers** (exact + fuzzy match) → **Confirmed Profile** → **Resume & Portal Extraction** → **Smart Screening Defaults** (WFO/Onsite, Rotational Shifts, Relocation, Work Authorization, Background Check).
+   - **Universal Form Controls**: Handles text/number inputs, radio ranges (e.g. `5` → `3-6 years`, `0` → `Available now`), `<select>` dropdowns, and consent checkboxes on both **Naukri** and **LinkedIn**.
+   - **Semi-Auto Learning & Full-Auto Self-Healing**: Semi mode pauses on unknown questions and saves your answer for future runs; Full mode records unknown questions so you can resolve them anytime with `carauto profile answer`.
+   - **Customizable Defaults**: Run `carauto profile defaults` anytime to override any screening default.
+7. **Self-Update & Daily Auto-Update (`carauto update`)**:
+   - Checks the latest GitHub Release (with live download animation and release notes), verifies SHA-256 checksums, swaps the binary safely on both Windows and macOS, and checks automatically once per day before scheduled runs while preserving all user data.
 
 ---
 
@@ -166,7 +171,7 @@ Then run in your preferred mode:
 ### Useful Commands
 | Command | Description |
 | :--- | :--- |
-| `carauto profile [show\|edit\|audit]` | View, edit, or audit candidate profile provenance |
+| `carauto profile [show\|edit\|defaults\|answer\|audit]` | View/edit profile, customize screening defaults, or answer skipped questions |
 | `carauto resumes [list\|select\|add\|validate\|status\|refresh]` | Manage, import, and standardize resume PDFs |
 | `carauto jobs` | Search and rank matching jobs (dry-run) |
 | `carauto apps` | List tracked job applications |
