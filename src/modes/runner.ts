@@ -326,8 +326,7 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
     if (
       !options.refreshResumeOnly &&
       config.linkedinEnabled &&
-      (!linkedinDoneThisSlot || options.mode === "semi") &&
-      process.exitCode !== 1
+      (!linkedinDoneThisSlot || options.mode === "semi")
     ) {
       try {
         const before = (await getAppliedJobsForDate(config.stateDir, today)).filter(

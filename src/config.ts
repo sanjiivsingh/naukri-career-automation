@@ -91,7 +91,7 @@ export function loadConfig(): AppConfig {
       parsePositiveInt(process.env.LINKEDIN_MAX_APPLIES_PER_DAY, 25),
     ),
     dryRun: cliDryRun || parseBool(process.env.DRY_RUN, false),
-    headless: cliVisible ? false : parseBool(process.env.HEADLESS, true),
+    headless: cliVisible ? false : parseBool(process.env.HEADLESS, false),
     minimized: parseBool(process.env.BROWSER_MINIMIZED, true),
     maxResumeKb: parsePositiveInt(process.env.MAX_RESUME_KB, 300),
     jobKeywords: parseCsv(process.env.JOB_KEYWORDS, [
