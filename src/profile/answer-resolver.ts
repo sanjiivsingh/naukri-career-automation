@@ -8,6 +8,42 @@ export interface AnswerResolution {
   reason: string;
 }
 
+function formatCtcForQuestion(rawCtc: string, questionLower: string): string {
+  const numMatch = rawCtc.match(/(\d+(?:\.\d+)?)/);
+  if (!numMatch) return rawCtc;
+  const num = Number(numMatch[1]);
+  const isLpa = /lpa|lac|lakh/i.test(rawCtc) || num < 200;
+
+  if (/\b(?:in\s+)?inr\b/i.test(questionLower) && !/lac|lakh|lpa/i.test(questionLower)) {
+    return isLpa ? String(Math.round(num * 100000)) : String(Math.round(num));
+  }
+  if (/lac|lakh|lpa/i.test(questionLower)) {
+    return isLpa ? String(num) : String(Number((num / 100000).toFixed(2)));
+  }
+  return rawCtc;
+}
+
+function isTopicInResume(topic: string, resumeRawText: string): boolean {
+  const lower = resumeRawText.toLowerCase();
+  const t = topic.toLowerCase().trim();
+  if (lower.includes(t)) return true;
+
+  if (/ci\s*[\/-]?\s*cd/i.test(t)) {
+    return /ci\s*[\/-]?\s*cd|cicd|github actions|azure devops|jenkins|gitlab/i.test(lower);
+  }
+  if (/\bdast\b/i.test(t)) {
+    return /\bdast\b|owasp|zap|devsecops|appsec/i.test(lower);
+  }
+  if (/\bsast\b/i.test(t)) {
+    return /\bsast\b|sonarqube|checkov|trivy|semgrep|devsecops/i.test(lower);
+  }
+
+  const tokens = t
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 3 && !/^(on-prem|onprem|managed|cloud|enterprise|basic|advanced|pipeline|pipelines)$/.test(tok));
+  return tokens.some((tok) => lower.includes(tok));
+}
+
 export function normalizeQuestionKey(questionText: string): string {
   return questionText
     .toLowerCase()
@@ -92,11 +128,11 @@ export function resolveCandidateAnswer(
     };
   }
 
-  if (/expected\s*(?:ctc|salary|package|compensation)/i.test(q)) {
+  if (/expected\s*(?:annual\s*)?(?:ctc|salary|package|compensation)/i.test(q)) {
     if (profile.expectedCtc.provenance === "CONFIRMED" && profile.expectedCtc.value) {
       return {
         resolved: true,
-        value: profile.expectedCtc.value,
+        value: formatCtcForQuestion(profile.expectedCtc.value, q),
         provenance: "CONFIRMED",
         questionKey: key,
         reason: "Confirmed expected CTC",
@@ -111,11 +147,11 @@ export function resolveCandidateAnswer(
     };
   }
 
-  if (/current\s*(?:ctc|salary|package|compensation)/i.test(q)) {
+  if (/current\s*(?:annual\s*)?(?:ctc|salary|package|compensation)/i.test(q)) {
     if (profile.currentCtc.provenance === "CONFIRMED" && profile.currentCtc.value) {
       return {
         resolved: true,
-        value: profile.currentCtc.value,
+        value: formatCtcForQuestion(profile.currentCtc.value, q),
         provenance: "CONFIRMED",
         questionKey: key,
         reason: "Confirmed current CTC",
@@ -288,6 +324,23 @@ export function resolveCandidateAnswer(
     };
   }
 
+  // 4b. Yes/No skill-familiarity questions ("Have you worked on On-prem Kubernetes?")
+  const workedMatch = q.match(
+    /(?:have you worked (?:on|with)|are you familiar with|do you have (?:hands-on )?(?:experience|knowledge) (?:in|of|with))\s+([a-z0-9 .+#/-]{2,40})/i,
+  );
+  if (workedMatch && !/how many|years|yrs/i.test(q)) {
+    const topic = workedMatch[1].replace(/[?.,!]+$/, "").trim();
+    if (isTopicInResume(topic, resumeRawText)) {
+      return {
+        resolved: true,
+        value: "Yes",
+        provenance: "EXTRACTED",
+        questionKey: key,
+        reason: `Skill "${topic}" verified in resume`,
+      };
+    }
+  }
+
   // 5. Total / Relevant Experience
   if (/total\s*(?:work\s*)?experience/i.test(q)) {
     if (profile.totalExperienceYears.value !== null) {
@@ -310,24 +363,14 @@ export function resolveCandidateAnswer(
       const isGeneric = /^(?:total|relevant|overall|it|software|cloud|devops|devsecops|work)$/i.test(
         topic,
       );
-      if (!isGeneric) {
-        const lowerResume = resumeRawText.toLowerCase();
-        const topicTokens = topic
-          .toLowerCase()
-          .split(/\s+/)
-          .filter((t) => t.length >= 3 && !/^(on-prem|onprem|managed|cloud|enterprise|basic|advanced)$/.test(t));
-        const inResume =
-          lowerResume.includes(topic.toLowerCase()) ||
-          topicTokens.some((tok) => lowerResume.includes(tok));
-        if (!inResume) {
-          return {
-            resolved: false,
-            value: null,
-            provenance: "UNKNOWN",
-            questionKey: key,
-            reason: `Skill "${topic}" not found in resume`,
-          };
-        }
+      if (!isGeneric && !isTopicInResume(topic, resumeRawText)) {
+        return {
+          resolved: false,
+          value: null,
+          provenance: "UNKNOWN",
+          questionKey: key,
+          reason: `Skill "${topic}" not found in resume`,
+        };
       }
     }
 
