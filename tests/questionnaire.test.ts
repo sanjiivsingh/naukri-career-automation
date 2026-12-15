@@ -66,6 +66,39 @@ test("resolveCandidateAnswer uses smart screeningDefaults and respects user over
   );
   assert.equal(onPremK8s.resolved, true);
   assert.equal(onPremK8s.value, "5");
+
+  const workedK8s = resolveCandidateAnswer(
+    "Have you worked on On-prem Kubernetes ?",
+    profile,
+    resumeText,
+  );
+  assert.equal(workedK8s.resolved, true);
+  assert.equal(workedK8s.value, "Yes");
+
+  const cicdExp = resolveCandidateAnswer(
+    "How many years of experience do you have in Ci Cd Pipeline?",
+    profile,
+    "DevSecOps Engineer | CI/CD | GitHub Actions | Trivy",
+  );
+  assert.equal(cicdExp.resolved, true);
+  assert.equal(cicdExp.value, "5");
+
+  profile.expectedCtc = makeField("25 LPA", "CONFIRMED", 1);
+  const ctcInr = resolveCandidateAnswer(
+    "What is your expected annual CTC in INR ?",
+    profile,
+    resumeText,
+  );
+  assert.equal(ctcInr.resolved, true);
+  assert.equal(ctcInr.value, "2500000");
+
+  const ctcLpa = resolveCandidateAnswer(
+    "What is your expected CTC in Lacs per annum?",
+    profile,
+    resumeText,
+  );
+  assert.equal(ctcLpa.resolved, true);
+  assert.equal(ctcLpa.value, "25");
 });
 
 test("resolveCandidateAnswer derives serving notice from confirmed notice period and reuses fuzzy remembered answers", () => {
