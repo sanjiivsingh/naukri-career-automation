@@ -28,6 +28,14 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function summarizeWarning(raw: string): string {
+  const firstLine = raw.split(/\r?\n/)[0]?.trim() ?? raw.trim();
+  const withoutCallLog = firstLine.replace(/\s*Call log:.*$/i, "").trim();
+  return withoutCallLog.length > 220
+    ? `${withoutCallLog.slice(0, 217)}...`
+    : withoutCallLog;
+}
+
 function scoreBadgeStyle(score: number): string {
   if (score >= 70) return "background:#dcfce7;color:#166534;";
   if (score >= 45) return "background:#dbeafe;color:#1e40af;";
@@ -128,7 +136,9 @@ export async function sendRunReport(
             .map((q, i) => `${i + 1}. ${q.question} (asked ${q.count}x)`),
         ].join("\n")
       : "",
-    report.errors.length > 0 ? `\nWarnings:\n- ${report.errors.join("\n- ")}` : "",
+    report.errors.length > 0
+      ? `\nWarnings:\n- ${report.errors.map(summarizeWarning).join("\n- ")}`
+      : "",
     "",
     "---",
     "carauto — your career. on autopilot.",
@@ -299,7 +309,7 @@ export async function sendRunReport(
           ${
             report.errors.length > 0
               ? `<div style="margin-top:18px;padding:12px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:12px;color:#991b1b;">
-                  <strong>Run Warnings:</strong><br/>${report.errors.map((e) => `&bull; ${escapeHtml(e)}`).join("<br/>")}
+                  <strong>Run Warnings:</strong><br/>${report.errors.map((e) => `&bull; ${escapeHtml(summarizeWarning(e))}`).join("<br/>")}
                 </div>`
               : ""
           }
