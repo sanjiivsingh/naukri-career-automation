@@ -278,6 +278,16 @@ export function resolveCandidateAnswer(
     };
   }
 
+  if (/^\s*salutation\s*$/i.test(q) || /\b(salutation|prefix|title)\b.*\bmr\b/i.test(q)) {
+    return {
+      resolved: true,
+      value: profile.screeningDefaults?.salutation || "Mr.",
+      provenance: "INFERRED",
+      questionKey: key,
+      reason: "Smart screening default salutation",
+    };
+  }
+
   // 5. Total / Relevant Experience
   if (/total\s*(?:work\s*)?experience/i.test(q)) {
     if (profile.totalExperienceYears.value !== null) {
@@ -300,14 +310,24 @@ export function resolveCandidateAnswer(
       const isGeneric = /^(?:total|relevant|overall|it|software|cloud|devops|devsecops|work)$/i.test(
         topic,
       );
-      if (!isGeneric && !resumeRawText.toLowerCase().includes(topic)) {
-        return {
-          resolved: false,
-          value: null,
-          provenance: "UNKNOWN",
-          questionKey: key,
-          reason: `Skill "${topic}" not found in resume`,
-        };
+      if (!isGeneric) {
+        const lowerResume = resumeRawText.toLowerCase();
+        const topicTokens = topic
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((t) => t.length >= 3 && !/^(on-prem|onprem|managed|cloud|enterprise|basic|advanced)$/.test(t));
+        const inResume =
+          lowerResume.includes(topic.toLowerCase()) ||
+          topicTokens.some((tok) => lowerResume.includes(tok));
+        if (!inResume) {
+          return {
+            resolved: false,
+            value: null,
+            provenance: "UNKNOWN",
+            questionKey: key,
+            reason: `Skill "${topic}" not found in resume`,
+          };
+        }
       }
     }
 

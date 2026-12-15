@@ -46,6 +46,7 @@ export interface CandidateProfile {
     willingForRelocation: boolean;
     backgroundCheckConsent: boolean;
     defaultNoticePeriodDays: number;
+    salutation?: string;
   };
   automation: {
     authorizedFullAuto: boolean;
@@ -136,6 +137,7 @@ export function createEmptyProfile(): CandidateProfile {
       willingForRelocation: true,
       backgroundCheckConsent: true,
       defaultNoticePeriodDays: 0,
+      salutation: "Mr.",
     },
     automation: {
       authorizedFullAuto: false,
