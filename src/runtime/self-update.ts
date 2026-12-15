@@ -1,7 +1,10 @@
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { log, logWarn } from "../logger.js";
+import { getLocalDateString, hasDailyMarker, writeDailyMarker } from "../state.js";
 
 const REPO_API_LATEST =
   "https://api.github.com/repos/sanjiivsingh/naukri-career-automation/releases/latest";
@@ -143,16 +146,25 @@ async function downloadWithProgress(
   return Buffer.concat(chunks.map((c) => Buffer.from(c)));
 }
 
+export interface SelfUpdateResult {
+  updated: boolean;
+  message: string;
+  tagName?: string;
+}
+
 export async function selfUpdateFromRelease(
   currentVersion: string,
   stateDir: string,
-): Promise<string> {
+  options: { silent?: boolean } = {},
+): Promise<SelfUpdateResult> {
   const lockPath = path.join(stateDir, "carauto.lock");
   if (existsSync(lockPath)) {
     throw new Error("Cannot update while an active carauto run is in progress.");
   }
 
-  const spinner = startSpinner("Checking latest GitHub release...");
+  const spinner = options.silent
+    ? { update: () => {}, stop: () => {} }
+    : startSpinner("Checking latest GitHub release...");
   let release: ReleaseInfo | null = null;
   try {
     release = await fetchLatestRelease();
@@ -163,29 +175,42 @@ export async function selfUpdateFromRelease(
 
   if (!release) {
     spinner.stop();
-    return "No GitHub Releases published yet for this repository.";
+    return { updated: false, message: "No GitHub Releases published yet for this repository." };
   }
 
   if (compareVersions(release.tagName, currentVersion) <= 0) {
     spinner.stop();
-    return `carauto is already up to date (v${currentVersion}, latest ${release.tagName}).`;
+    return {
+      updated: false,
+      message: `carauto is already up to date (v${currentVersion}, latest ${release.tagName}).`,
+    };
   }
 
   spinner.stop(`  Found new release: ${release.tagName} (current v${currentVersion})`);
-  printReleaseNotes(release.tagName, release.body);
+  if (!options.silent) {
+    printReleaseNotes(release.tagName, release.body);
+  }
 
   const assetName = getExpectedBinaryAssetName();
   if (!assetName) {
-    return `New version ${release.tagName} available, but no prebuilt binary for ${process.platform}/${process.arch}. Run 'git pull && npm install && npm run build' instead.`;
+    return {
+      updated: false,
+      message: `New version ${release.tagName} available, but no prebuilt binary for ${process.platform}/${process.arch}. Run 'git pull && npm install && npm run build' instead.`,
+    };
   }
 
   const binAsset = release.assets.find((a) => a.name === assetName);
   const checksumAsset = release.assets.find((a) => /checksums\.txt/i.test(a.name));
   if (!binAsset || !checksumAsset) {
-    return `Release ${release.tagName} is missing ${assetName} or checksums.txt.`;
+    return {
+      updated: false,
+      message: `Release ${release.tagName} is missing ${assetName} or checksums.txt.`,
+    };
   }
 
-  const installSpinner = startSpinner("Downloading checksums.txt...");
+  const installSpinner = options.silent
+    ? { update: () => {}, stop: () => {} }
+    : startSpinner("Downloading checksums.txt...");
   let binBuffer: Buffer;
   try {
     const checksumRes = await fetch(checksumAsset.browser_download_url);
@@ -217,7 +242,10 @@ export async function selfUpdateFromRelease(
     const exeName = path.basename(process.execPath).toLowerCase();
     if (exeName === "node" || exeName === "node.exe" || exeName === "bun") {
       installSpinner.stop();
-      return `Verified ${assetName} (${release.tagName}, SHA-256 OK). Running from Node source — update via 'git pull && npm run build'.`;
+      return {
+        updated: false,
+        message: `Verified ${assetName} (${release.tagName}, SHA-256 OK). Running from Node source — update via 'git pull && npm run build'.`,
+      };
     }
 
     installSpinner.update(`Installing ${release.tagName}...`);
@@ -270,9 +298,44 @@ export async function selfUpdateFromRelease(
     }
 
     installSpinner.stop();
-    return `Successfully updated carauto to ${release.tagName} (checksum verified).`;
+    return {
+      updated: true,
+      tagName: release.tagName,
+      message: `Successfully updated carauto to ${release.tagName} (checksum verified).`,
+    };
   } catch (err) {
     installSpinner.stop();
     throw err;
   }
+}
+
+export async function autoUpdateIfNeeded(
+  currentVersion: string,
+  stateDir: string,
+): Promise<boolean> {
+  if (process.env.CARAUTO_REEXECED === "1") return false;
+  const exeName = path.basename(process.execPath).toLowerCase();
+  if (exeName === "node" || exeName === "node.exe" || exeName === "bun") {
+    return false;
+  }
+
+  const today = getLocalDateString();
+  if (await hasDailyMarker(stateDir, "auto-update", today)) return false;
+  await writeDailyMarker(stateDir, "auto-update", today).catch(() => {});
+
+  try {
+    const res = await selfUpdateFromRelease(currentVersion, stateDir, { silent: true });
+    if (res.updated) {
+      log(`Auto-updated carauto to ${res.tagName}. Restarting with new version...`);
+      execFileSync(process.execPath, process.argv.slice(1), {
+        stdio: "inherit",
+        env: { ...process.env, CARAUTO_REEXECED: "1" },
+      });
+      return true;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logWarn(`Daily auto-update check skipped: ${msg}`);
+  }
+  return false;
 }

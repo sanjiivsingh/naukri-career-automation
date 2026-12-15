@@ -2,7 +2,9 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import type { Browser, Page } from "playwright";
+import pkg from "../../package.json" with { type: "json" };
 import { getChromium } from "../runtime/playwright-loader.js";
+import { autoUpdateIfNeeded } from "../runtime/self-update.js";
 import { runAutoApply } from "../apply-jobs.js";
 import {
   getOptionalGeolocationOption,
@@ -125,6 +127,10 @@ async function hydrateConfigFromStores(
 export async function executeAutomationRun(options: RunOptions): Promise<void> {
   const paths = await ensureAppPaths(getAppPaths());
   await migrateFromV2IfNeeded(paths);
+
+  if (!options.dryRun && (await autoUpdateIfNeeded(pkg.version, paths.state))) {
+    return;
+  }
 
   const lock = await acquireProcessLock(paths.state);
   try {

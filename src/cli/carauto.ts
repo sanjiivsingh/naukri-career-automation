@@ -842,8 +842,8 @@ async function main(): Promise<void> {
   }
   if (cmd === "update") {
     const paths = await ensureAppPaths(getAppPaths());
-    const msg = await selfUpdateFromRelease(VERSION, paths.state);
-    ok(msg);
+    const res = await selfUpdateFromRelease(VERSION, paths.state);
+    ok(res.message);
     return;
   }
 

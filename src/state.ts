@@ -57,7 +57,7 @@ export async function isAutomationPaused(stateDir: string): Promise<boolean> {
 
 export async function hasDailyMarker(
   stateDir: string,
-  kind: "resume" | "apply" | "linkedin" | "email",
+  kind: "resume" | "apply" | "linkedin" | "email" | "auto-update",
   date = getLocalDateString(),
 ): Promise<boolean> {
   try {
@@ -70,7 +70,7 @@ export async function hasDailyMarker(
 
 export async function writeDailyMarker(
   stateDir: string,
-  kind: "resume" | "apply" | "linkedin" | "email",
+  kind: "resume" | "apply" | "linkedin" | "email" | "auto-update",
   date = getLocalDateString(),
 ): Promise<void> {
   await ensureStateDir(stateDir);
