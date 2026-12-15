@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import { rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import { recordUnansweredQuestion } from "./application/unanswered-store.js";
@@ -499,13 +501,34 @@ export async function runLinkedInAutomation(
   const profileDir = getLinkedInProfileDir(config.stateDir);
   let context: BrowserContext | undefined;
 
+  const launchOpts = {
+    headless: config.headless,
+    args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
+    viewport: { width: 1440, height: 1000 },
+    ...getOptionalGeolocationOption(),
+  };
+
+  for (const lockName of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+    try {
+      rmSync(path.join(profileDir, lockName), { force: true });
+    } catch {
+      // ignore if locked or missing
+    }
+  }
+
   try {
-    context = await getChromium().launchPersistentContext(profileDir, {
-      headless: config.headless,
-      args: !config.headless && config.minimized ? MINIMIZED_BROWSER_ARGS : [],
-      viewport: { width: 1440, height: 1000 },
-      ...getOptionalGeolocationOption(),
-    });
+    try {
+      context = await getChromium().launchPersistentContext(profileDir, launchOpts);
+    } catch (launchErr) {
+      const msg = launchErr instanceof Error ? launchErr.message : String(launchErr);
+      if (/ProcessSingleton|SingletonLock|Permission denied/i.test(msg)) {
+        const fallbackDir = path.join(os.tmpdir(), "carauto-linkedin-profile");
+        logWarn(`LinkedIn profile lock/permission issue; retrying with ${fallbackDir}`);
+        context = await getChromium().launchPersistentContext(fallbackDir, launchOpts);
+      } else {
+        throw launchErr;
+      }
+    }
     await grantAutomationGeolocation(context, ["https://www.linkedin.com"]);
 
     const page = context.pages()[0] ?? (await context.newPage());

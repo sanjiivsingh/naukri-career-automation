@@ -131,10 +131,22 @@ export async function saveDiagnostics(
 }
 
 export async function login(page: Page, config: AppConfig): Promise<void> {
-  await page.goto("https://www.naukri.com/nlogin/login", {
-    waitUntil: "domcontentloaded",
-    timeout: 60000,
-  });
+  try {
+    await page.goto("https://www.naukri.com/nlogin/login", {
+      waitUntil: "domcontentloaded",
+      timeout: 60000,
+    });
+  } catch {
+    await page.waitForTimeout(4000);
+    await page.goto("https://www.naukri.com/nlogin/login", {
+      waitUntil: "commit",
+      timeout: 60000,
+    });
+    await page
+      .locator('input[placeholder="Enter Email ID / Username"]')
+      .waitFor({ state: "visible", timeout: 25000 })
+      .catch(() => {});
+  }
 
   await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1500);
