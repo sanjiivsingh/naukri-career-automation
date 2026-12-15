@@ -53,6 +53,96 @@ export async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
   };
 }
 
+function startSpinner(initialText: string): {
+  update: (text: string) => void;
+  stop: (finalLine?: string) => void;
+} {
+  const frames =
+    process.platform === "win32"
+      ? ["|", "/", "-", "\\"]
+      : ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+  let text = initialText;
+  let idx = 0;
+
+  if (!process.stdout.isTTY) {
+    console.log(`  ${text}`);
+    return {
+      update: (next: string) => {
+        if (next !== text) {
+          text = next;
+          console.log(`  ${text}`);
+        }
+      },
+      stop: (finalLine?: string) => {
+        if (finalLine) console.log(finalLine);
+      },
+    };
+  }
+
+  const render = () => {
+    const frame = frames[idx % frames.length];
+    idx++;
+    process.stdout.write(`\r  ${frame} ${text}   `);
+  };
+  render();
+  const timer = setInterval(render, 90);
+
+  return {
+    update: (next: string) => {
+      text = next;
+    },
+    stop: (finalLine?: string) => {
+      clearInterval(timer);
+      process.stdout.write("\r" + " ".repeat(Math.min(100, text.length + 12)) + "\r");
+      if (finalLine) console.log(finalLine);
+    },
+  };
+}
+
+function printReleaseNotes(tagName: string, body: string): void {
+  const trimmed = body.trim();
+  if (!trimmed) return;
+  console.log(`\n  --- Release Notes (${tagName}) ---`);
+  for (const line of trimmed.split(/\r?\n/).slice(0, 30)) {
+    console.log(`  ${line}`);
+  }
+  console.log("  --------------------------------\n");
+}
+
+async function downloadWithProgress(
+  url: string,
+  label: string,
+  spinner: ReturnType<typeof startSpinner>,
+): Promise<Buffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to download ${label} (HTTP ${res.status})`);
+  const total = Number(res.headers.get("content-length") || "0");
+  if (!res.body) {
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      const mb = (received / (1024 * 1024)).toFixed(1);
+      if (total > 0) {
+        const pct = Math.min(100, Math.round((received / total) * 100));
+        const totalMb = (total / (1024 * 1024)).toFixed(1);
+        spinner.update(`Downloading ${label}... ${pct}% (${mb}/${totalMb} MB)`);
+      } else {
+        spinner.update(`Downloading ${label}... ${mb} MB`);
+      }
+    }
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+}
+
 export async function selfUpdateFromRelease(
   currentVersion: string,
   stateDir: string,
@@ -62,18 +152,31 @@ export async function selfUpdateFromRelease(
     throw new Error("Cannot update while an active carauto run is in progress.");
   }
 
-  const release = await fetchLatestRelease();
+  const spinner = startSpinner("Checking latest GitHub release...");
+  let release: ReleaseInfo | null = null;
+  try {
+    release = await fetchLatestRelease();
+  } catch (err) {
+    spinner.stop();
+    throw err;
+  }
+
   if (!release) {
+    spinner.stop();
     return "No GitHub Releases published yet for this repository.";
   }
 
   if (compareVersions(release.tagName, currentVersion) <= 0) {
+    spinner.stop();
     return `carauto is already up to date (v${currentVersion}, latest ${release.tagName}).`;
   }
 
+  spinner.stop(`  Found new release: ${release.tagName} (current v${currentVersion})`);
+  printReleaseNotes(release.tagName, release.body);
+
   const assetName = getExpectedBinaryAssetName();
   if (!assetName) {
-    return `New version ${release.tagName} available, but no prebuilt binary for ${process.platform}/${process.arch}. Run 'git pull && npm install' instead.`;
+    return `New version ${release.tagName} available, but no prebuilt binary for ${process.platform}/${process.arch}. Run 'git pull && npm install && npm run build' instead.`;
   }
 
   const binAsset = release.assets.find((a) => a.name === assetName);
@@ -82,57 +185,94 @@ export async function selfUpdateFromRelease(
     return `Release ${release.tagName} is missing ${assetName} or checksums.txt.`;
   }
 
-  const checksumRes = await fetch(checksumAsset.browser_download_url);
-  if (!checksumRes.ok) throw new Error("Failed to download checksums.txt");
-  const checksumText = await checksumRes.text();
-  const expectedLine = checksumText
-    .split(/\r?\n/)
-    .find((line) => line.includes(assetName));
-  const expectedHash = expectedLine?.trim().split(/\s+/)[0]?.toLowerCase();
-  if (!expectedHash) {
-    throw new Error(`Checksum for ${assetName} not found in checksums.txt.`);
-  }
-
-  const binRes = await fetch(binAsset.browser_download_url);
-  if (!binRes.ok) throw new Error(`Failed to download ${assetName}`);
-  const binBuffer = Buffer.from(await binRes.arrayBuffer());
-  const actualHash = crypto.createHash("sha256").update(binBuffer).digest("hex");
-
-  if (actualHash !== expectedHash) {
-    throw new Error(
-      `Checksum mismatch for ${assetName}! Expected ${expectedHash}, got ${actualHash}. Update aborted.`,
-    );
-  }
-
-  // Only replace if running as standalone binary (not node/tsx)
-  const exeName = path.basename(process.execPath).toLowerCase();
-  if (exeName === "node" || exeName === "node.exe" || exeName === "bun") {
-    return `Verified ${assetName} (${release.tagName}, SHA-256 OK). Running from Node source — update via 'git pull && npm run build'.`;
-  }
-
-  const currentExe = process.execPath;
-  const backupExe = `${currentExe}.bak`;
-  const tempExe = `${currentExe}.new`;
-
+  const installSpinner = startSpinner("Downloading checksums.txt...");
+  let binBuffer: Buffer;
   try {
-    await writeFile(tempExe, binBuffer, { mode: 0o755 });
-    await copyFile(currentExe, backupExe);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === "EACCES" || code === "EPERM") {
+    const checksumRes = await fetch(checksumAsset.browser_download_url);
+    if (!checksumRes.ok) throw new Error("Failed to download checksums.txt");
+    const checksumText = await checksumRes.text();
+    const expectedLine = checksumText
+      .split(/\r?\n/)
+      .find((line) => line.includes(assetName));
+    const expectedHash = expectedLine?.trim().split(/\s+/)[0]?.toLowerCase();
+    if (!expectedHash) {
+      throw new Error(`Checksum for ${assetName} not found in checksums.txt.`);
+    }
+
+    binBuffer = await downloadWithProgress(
+      binAsset.browser_download_url,
+      assetName,
+      installSpinner,
+    );
+
+    installSpinner.update("Verifying SHA-256 checksum...");
+    const actualHash = crypto.createHash("sha256").update(binBuffer).digest("hex");
+    if (actualHash !== expectedHash) {
       throw new Error(
-        `Permission denied writing to ${path.dirname(currentExe)}. Run: sudo carauto update`,
+        `Checksum mismatch for ${assetName}! Expected ${expectedHash}, got ${actualHash}. Update aborted.`,
       );
     }
-    throw err;
-  }
-  try {
-    await rename(tempExe, currentExe);
-  } catch (err) {
-    await copyFile(backupExe, currentExe).catch(() => {});
-    await unlink(tempExe).catch(() => {});
-    throw err;
-  }
 
-  return `Successfully updated carauto to ${release.tagName} (checksum verified).`;
+    // Only replace if running as standalone binary (not node/tsx)
+    const exeName = path.basename(process.execPath).toLowerCase();
+    if (exeName === "node" || exeName === "node.exe" || exeName === "bun") {
+      installSpinner.stop();
+      return `Verified ${assetName} (${release.tagName}, SHA-256 OK). Running from Node source — update via 'git pull && npm run build'.`;
+    }
+
+    installSpinner.update(`Installing ${release.tagName}...`);
+    const currentExe = process.execPath;
+    const backupExe = `${currentExe}.bak`;
+    const tempExe = `${currentExe}.new`;
+
+    try {
+      await writeFile(tempExe, binBuffer, { mode: 0o755 });
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "EACCES" || code === "EPERM") {
+        throw new Error(
+          process.platform === "win32"
+            ? `Permission denied updating ${currentExe}. Close other carauto windows or run PowerShell as Administrator.`
+            : `Permission denied writing to ${path.dirname(currentExe)}. Run: sudo carauto update`,
+        );
+      }
+      throw err;
+    }
+
+    if (process.platform === "win32") {
+      // Windows locks running .exe files against overwrite, but allows renaming them
+      await unlink(backupExe).catch(() => {});
+      try {
+        await rename(currentExe, backupExe);
+        await rename(tempExe, currentExe);
+      } catch (err) {
+        if (!existsSync(currentExe) && existsSync(backupExe)) {
+          await rename(backupExe, currentExe).catch(() => {});
+        }
+        await unlink(tempExe).catch(() => {});
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === "EACCES" || code === "EPERM" || code === "EBUSY") {
+          throw new Error(
+            `Permission denied or file locked updating ${currentExe}. Close other carauto windows or run PowerShell as Administrator.`,
+          );
+        }
+        throw err;
+      }
+    } else {
+      await copyFile(currentExe, backupExe);
+      try {
+        await rename(tempExe, currentExe);
+      } catch (err) {
+        await copyFile(backupExe, currentExe).catch(() => {});
+        await unlink(tempExe).catch(() => {});
+        throw err;
+      }
+    }
+
+    installSpinner.stop();
+    return `Successfully updated carauto to ${release.tagName} (checksum verified).`;
+  } catch (err) {
+    installSpinner.stop();
+    throw err;
+  }
 }
