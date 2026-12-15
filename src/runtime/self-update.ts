@@ -114,8 +114,18 @@ export async function selfUpdateFromRelease(
   const backupExe = `${currentExe}.bak`;
   const tempExe = `${currentExe}.new`;
 
-  await writeFile(tempExe, binBuffer, { mode: 0o755 });
-  await copyFile(currentExe, backupExe);
+  try {
+    await writeFile(tempExe, binBuffer, { mode: 0o755 });
+    await copyFile(currentExe, backupExe);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "EACCES" || code === "EPERM") {
+      throw new Error(
+        `Permission denied writing to ${path.dirname(currentExe)}. Run: sudo carauto update`,
+      );
+    }
+    throw err;
+  }
   try {
     await rename(tempExe, currentExe);
   } catch (err) {
