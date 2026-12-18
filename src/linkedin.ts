@@ -31,7 +31,31 @@ import {
 import { recordMarketTrends } from "./trends.js";
 
 export function getLinkedInProfileDir(stateDir: string): string {
+  // macOS TCC blocks Chromium SingletonLock readlink inside ~/Library/Application Support/
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), ".carauto", "linkedin-profile");
+  }
   return path.join(stateDir, "linkedin-profile");
+}
+
+export async function loginLinkedInInteractive(stateDir: string): Promise<void> {
+  const profileDir = getLinkedInProfileDir(stateDir);
+  log(`Opening persistent Chromium profile for LinkedIn login: ${profileDir}`);
+  log("Sign in to LinkedIn (including any 2FA). Close the browser window when done.");
+
+  const context = await getChromium().launchPersistentContext(profileDir, {
+    headless: false,
+    viewport: { width: 1440, height: 1000 },
+  });
+  const page = context.pages()[0] ?? (await context.newPage());
+  await page.goto("https://www.linkedin.com/login", {
+    waitUntil: "domcontentloaded",
+    timeout: 60000,
+  });
+  await new Promise<void>((resolve) => {
+    context.on("close", () => resolve());
+  });
+  log("LinkedIn session saved. Future daily runs will reuse this session.");
 }
 
 async function computeFileHash(filePath: string): Promise<string> {
@@ -50,7 +74,7 @@ async function ensureLinkedInLoggedIn(page: Page): Promise<boolean> {
   if (/\/login|\/uas\/login|\/checkpoint|authwall/i.test(url)) {
     logWarn(
       "LinkedIn session is not authenticated or hit a checkpoint. " +
-        "Run 'npm run linkedin:login' manually once to sign in.",
+        "Run 'carauto linkedin-login' manually once to sign in.",
     );
     return false;
   }
