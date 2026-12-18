@@ -115,6 +115,12 @@ async function hydrateConfigFromStores(
     minMatchScore: profile.automation.minMatchScore || base.minMatchScore,
     jobFreshnessDays: profile.automation.maxFreshnessDays || base.jobFreshnessDays,
     maxAppliesPerDay: profile.automation.naukriDailyCap || base.maxAppliesPerDay,
+    linkedinRemoteOnly:
+      profile.automation.linkedinRemoteOnly ?? base.linkedinRemoteOnly,
+    linkedinLocations:
+      profile.automation.linkedinLocations && profile.automation.linkedinLocations.length > 0
+        ? profile.automation.linkedinLocations
+        : base.linkedinLocations,
     linkedinMaxAppliesPerDay: Math.min(
       50,
       profile.automation.linkedinDailyCap && profile.automation.linkedinDailyCap > 5

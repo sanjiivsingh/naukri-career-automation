@@ -584,6 +584,46 @@ async function cmdProfile(sub?: string): Promise<void> {
     return;
   }
 
+  if (sub === "remote") {
+    const rl = readline.createInterface({ input, output });
+    try {
+      heading("International Remote Job Preferences (LinkedIn f_WT=2)");
+      const remoteOnly = await promptText(rl, "Enable LinkedIn Remote-Only filter (f_WT=2)? (yes/no)", {
+        defaultValue: profile.automation.linkedinRemoteOnly ? "yes" : "no",
+        required: true,
+        validate: (v) => (/^(y|yes|n|no)$/i.test(v) ? null : "Enter yes or no."),
+      });
+      const locs = await promptText(
+        rl,
+        "Target countries (comma-separated)",
+        {
+          defaultValue:
+            profile.automation.linkedinLocations?.join(", ") ||
+            "India, United States, United Kingdom, Germany, Netherlands, Ireland, Singapore, United Arab Emirates, Canada, Australia",
+          required: true,
+        },
+      );
+      const hourly = await promptText(rl, "Expected Hourly Rate (USD, optional)", {
+        defaultValue: profile.expectedHourlyRate?.value ?? "$20-30/hr",
+        required: false,
+      });
+
+      profile.automation.linkedinRemoteOnly = /^y/i.test(remoteOnly);
+      profile.automation.linkedinLocations = locs
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (hourly) {
+        profile.expectedHourlyRate = makeField(hourly, "CONFIRMED", 1);
+      }
+      await pm.save(profile);
+      ok("International remote job preferences saved.");
+    } finally {
+      rl.close();
+    }
+    return;
+  }
+
   if (sub === "answer") {
     const pending = await loadUnansweredQuestions(paths.state);
     if (pending.length === 0) {

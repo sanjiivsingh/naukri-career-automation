@@ -10,6 +10,8 @@ export interface AppConfig {
   autoApplyEnabled: boolean;
   linkedinEnabled: boolean;
   linkedinLocation: string;
+  linkedinLocations: string[];
+  linkedinRemoteOnly: boolean;
   linkedinMaxAppliesPerDay: number;
   dryRun: boolean;
   headless: boolean;
@@ -86,6 +88,10 @@ export function loadConfig(): AppConfig {
     autoApplyEnabled: parseBool(process.env.AUTO_APPLY_ENABLED, true),
     linkedinEnabled: parseBool(process.env.LINKEDIN_ENABLED, true),
     linkedinLocation: process.env.LINKEDIN_LOCATION?.trim() || "India",
+    linkedinLocations: parseCsv(process.env.LINKEDIN_LOCATIONS, [
+      process.env.LINKEDIN_LOCATION?.trim() || "India",
+    ]),
+    linkedinRemoteOnly: parseBool(process.env.LINKEDIN_REMOTE_ONLY, false),
     linkedinMaxAppliesPerDay: Math.min(
       50,
       parsePositiveInt(process.env.LINKEDIN_MAX_APPLIES_PER_DAY, 25),

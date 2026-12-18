@@ -16,7 +16,7 @@ import {
   minimizeBrowserWindow,
 } from "./browser.js";
 import type { AppConfig } from "./config.js";
-import { scoreJobMatch, type JobListing } from "./job-matcher.js";
+import { scoreJobMatch, evaluateInternationalJd, type JobListing } from "./job-matcher.js";
 import { log, logWarn } from "./logger.js";
 import { promptSemiQuestion } from "./modes/semi/question-interaction.js";
 import { matchBestOption, resolveCandidateAnswer } from "./profile/answer-resolver.js";
@@ -117,14 +117,21 @@ async function syncLinkedInResume(
   log(`LinkedIn resume uploaded: ${resume.filename}`);
 }
 
-function buildLinkedInSearchUrl(keyword: string, config: AppConfig): string {
+export function buildLinkedInSearchUrl(
+  keyword: string,
+  config: AppConfig,
+  locationOverride?: string,
+): string {
   const params = new URLSearchParams({
     keywords: keyword,
-    location: config.linkedinLocation,
+    location: locationOverride || config.linkedinLocation,
     f_TPR: "r604800", // Past week (7 days)
     f_AL: "true", // Easy Apply only
     sortBy: "DD", // Most recent / latest jobs first
   });
+  if (config.linkedinRemoteOnly) {
+    params.set("f_WT", "2"); // LinkedIn Remote work-type filter
+  }
   return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
 }
 
@@ -400,7 +407,7 @@ async function applyLinkedInJob(
   page: Page,
   job: JobListing,
   config: AppConfig,
-  resumeRawText: string,
+  resumeProfile: ResumeProfile,
   screeningCtx?: ScreeningInteractionContext,
 ): Promise<{ status: JobOutcomeStatus; reason: string }> {
   await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: 45000 });
@@ -414,6 +421,49 @@ async function applyLinkedInJob(
   ]);
   if (alreadyApplied) {
     return { status: "already_applied", reason: "Already applied on LinkedIn" };
+  }
+
+  // Extract full job description for India-remote eligibility & weighted JD evaluation
+  const fullJd = (
+    await page
+      .locator(".jobs-description__content, .jobs-box__html-content, #job-details")
+      .first()
+      .innerText()
+      .catch(() => "")
+  ).trim();
+  if (fullJd && (config.linkedinRemoteOnly || !/india/i.test(job.location))) {
+    const jdEval = evaluateInternationalJd(
+      { ...job, snippet: `${job.snippet}\n${fullJd}` },
+      resumeProfile,
+      config.experienceYears,
+      config.jobFreshnessDays,
+    );
+    if (!jdEval.remoteEligibility.eligible) {
+      return {
+        status: "skipped_low_match",
+        reason: `Location restriction: ${jdEval.remoteEligibility.reason}`,
+      };
+    }
+    if (jdEval.recommendation === "SKIP") {
+      return {
+        status: "skipped_low_match",
+        reason: jdEval.reason,
+      };
+    }
+    if (screeningCtx?.mode === "semi" && screeningCtx.rl && !config.dryRun) {
+      console.log("\n------------------------------------------------------------");
+      console.log(`Semi-Auto Shortlist: ${job.title} @ ${job.company}`);
+      console.log(`Country / Remote  : ${jdEval.remoteEligibility.country} (${jdEval.remoteEligibility.tier})`);
+      console.log(`JD Match Score    : ${jdEval.score}/100 [${jdEval.recommendation}]`);
+      console.log(`Matched Skills    : ${jdEval.matchedSkills.slice(0, 8).join(", ") || "N/A"}`);
+      console.log(`Missing Skills    : ${jdEval.missingSkills.slice(0, 6).join(", ") || "None"}`);
+      console.log(`URL               : ${job.url}`);
+      console.log("------------------------------------------------------------");
+      const approve = (await screeningCtx.rl.question("Approve & open Easy Apply? [Y/n]: ")).trim();
+      if (/^n/i.test(approve)) {
+        return { status: "skipped_low_match", reason: "Skipped by user in Semi-Auto review" };
+      }
+    }
   }
 
   const easyApplyBtn = await firstVisible([
@@ -436,7 +486,7 @@ async function applyLinkedInJob(
   await page.waitForTimeout(1500);
 
   for (let step = 0; step < 6; step++) {
-    await fillLinkedInInputs(page, job, config, resumeRawText, screeningCtx);
+    await fillLinkedInInputs(page, job, config, resumeProfile.rawText, screeningCtx);
 
     const submitBtn = await firstVisible([
       page.getByRole("button", { name: /submit application/i }),
@@ -563,27 +613,34 @@ export async function runLinkedInAutomation(
       return;
     }
 
-    const discovered = new Map<string, JobListing>();
-    for (const keyword of config.jobKeywords.slice(0, 4)) {
-      const url = buildLinkedInSearchUrl(keyword, config);
-      log(`LinkedIn searching (past 7 days, Easy Apply): "${keyword}"`);
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
-      await page.waitForTimeout(2500);
-      await page.evaluate(() => {
-        const list = document.querySelector(".jobs-search-results-list, .scaffold-layout__list");
-        if (list) list.scrollBy(0, 1800);
-        else window.scrollBy(0, 1800);
-      });
-      await page.waitForTimeout(1200);
+    const searchLocations =
+      config.linkedinLocations && config.linkedinLocations.length > 0
+        ? config.linkedinLocations
+        : [config.linkedinLocation];
 
-      const cards = await extractLinkedInCards(page);
-      log(`LinkedIn found ${cards.length} Easy Apply cards for "${keyword}".`);
-      for (const card of cards) {
-        if (!discovered.has(card.jobId)) {
-          discovered.set(card.jobId, card);
+    const discovered = new Map<string, JobListing>();
+    for (const loc of searchLocations.slice(0, 10)) {
+      for (const keyword of config.jobKeywords.slice(0, 4)) {
+        const url = buildLinkedInSearchUrl(keyword, config, loc);
+        log(`LinkedIn searching (${loc}${config.linkedinRemoteOnly ? ", Remote f_WT=2" : ""}, past 7d, Easy Apply): "${keyword}"`);
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+        await page.waitForTimeout(2500);
+        await page.evaluate(() => {
+          const list = document.querySelector(".jobs-search-results-list, .scaffold-layout__list");
+          if (list) list.scrollBy(0, 1800);
+          else window.scrollBy(0, 1800);
+        });
+        await page.waitForTimeout(1200);
+
+        const cards = await extractLinkedInCards(page);
+        log(`LinkedIn [${loc}] found ${cards.length} Easy Apply cards for "${keyword}".`);
+        for (const card of cards) {
+          if (!discovered.has(card.jobId)) {
+            discovered.set(card.jobId, card);
+          }
         }
+        await humanDelay(1000, 1800);
       }
-      await humanDelay(1200, 2200);
     }
 
     if (!config.dryRun && discovered.size > 0) {
@@ -613,7 +670,7 @@ export async function runLinkedInAutomation(
       if (count >= remainingCap) break;
 
       log(`LinkedIn [${match.score}/100] "${job.title}" @ ${job.company}`);
-      const outcome = await applyLinkedInJob(page, job, config, profile.rawText, screeningCtx);
+      const outcome = await applyLinkedInJob(page, job, config, profile, screeningCtx);
       log(`LinkedIn outcome: ${outcome.status} — ${outcome.reason}`);
 
       if (outcome.status === "applied" || outcome.status === "dry_run_match") {
