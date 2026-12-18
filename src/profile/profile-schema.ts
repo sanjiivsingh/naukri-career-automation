@@ -35,6 +35,8 @@ export interface CandidateProfile {
   noticePeriodDays: TrackedField<number>;
   currentCtc: TrackedField<string>;
   expectedCtc: TrackedField<string>;
+  expectedHourlyRate?: TrackedField<string>;
+  authorizedCountries?: TrackedField<string[]>;
   willingToRelocate: TrackedField<boolean>;
   holdingOffer: TrackedField<boolean>;
   selectedResumePath: TrackedField<string>;
@@ -53,6 +55,8 @@ export interface CandidateProfile {
     requirePerJobApproval: boolean;
     naukriEnabled: boolean;
     linkedinEnabled: boolean;
+    linkedinRemoteOnly?: boolean;
+    linkedinLocations?: string[];
     naukriDailyCap: number;
     linkedinDailyCap: number;
     minMatchScore: number;
@@ -126,6 +130,8 @@ export function createEmptyProfile(): CandidateProfile {
     noticePeriodDays: unknownField(),
     currentCtc: unknownField(),
     expectedCtc: unknownField(),
+    expectedHourlyRate: unknownField(),
+    authorizedCountries: makeField(["India"], "CONFIRMED", 1),
     willingToRelocate: unknownField(),
     holdingOffer: unknownField(),
     selectedResumePath: unknownField(),
@@ -144,6 +150,8 @@ export function createEmptyProfile(): CandidateProfile {
       requirePerJobApproval: false,
       naukriEnabled: true,
       linkedinEnabled: true,
+      linkedinRemoteOnly: false,
+      linkedinLocations: ["India"],
       naukriDailyCap: 10,
       linkedinDailyCap: 25,
       minMatchScore: 30,

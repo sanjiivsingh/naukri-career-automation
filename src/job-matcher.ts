@@ -1,3 +1,7 @@
+import {
+  evaluateRemoteEligibilityFromIndia,
+  type RemoteEligibilityResult,
+} from "./discovery/remote-eligibility.js";
 import { KNOWN_SKILLS, type ResumeProfile } from "./resume-parser.js";
 
 export interface JobListing {
@@ -265,5 +269,141 @@ export function scoreJobMatch(
     missingSkills,
     improvementTip,
     reason: `ATS score ${score}/100 (skills ${skillsPct}%, role ${rolePct}%, exp ${experiencePct}%, loc ${locationPct}%, fresh ${freshnessPct}%)`,
+  };
+}
+
+export type JdRecommendation = "APPLY" | "REVIEW" | "SKIP";
+
+export interface InternationalJdEvaluation {
+  eligible: boolean;
+  score: number;
+  recommendation: JdRecommendation;
+  remoteEligibility: RemoteEligibilityResult;
+  matchedSkills: string[];
+  missingSkills: string[];
+  reason: string;
+}
+
+/**
+ * Weighted International JD Evaluation (Section 4.5):
+ *  - Core technical alignment      : 35%
+ *  - Relevant professional exp     : 25%
+ *  - Azure & Terraform alignment   : 15%
+ *  - DevOps / DevSecOps alignment  : 10%
+ *  - Remote eligibility from India : 10%
+ *  - Seniority alignment           : 5%
+ * Hard filter: residency/work-auth restrictions always reject regardless of score.
+ */
+export function evaluateInternationalJd(
+  job: JobListing,
+  profile: ResumeProfile,
+  experienceYears: number,
+  maxFreshnessDays = 7,
+): InternationalJdEvaluation {
+  const remoteEligibility = evaluateRemoteEligibilityFromIndia(
+    `${job.title}\n${job.snippet}`,
+    job.location,
+  );
+
+  const haystack = `${job.title}\n${job.snippet}`.toLowerCase();
+  const jobSkills = extractJobSkills(haystack);
+  const resumeSkillSet = new Set(profile.skills.map((s) => s.toLowerCase()));
+  const matchedSkills = jobSkills.filter((s) => resumeSkillSet.has(s));
+  const missingSkills = jobSkills.filter((s) => !resumeSkillSet.has(s));
+
+  if (!remoteEligibility.eligible) {
+    return {
+      eligible: false,
+      score: 0,
+      recommendation: "SKIP",
+      remoteEligibility,
+      matchedSkills,
+      missingSkills,
+      reason: `Location restriction: ${remoteEligibility.reason}`,
+    };
+  }
+
+  const postedDays = parsePostedDays(job.postedAgeText ?? job.snippet);
+  if (postedDays !== null && postedDays > maxFreshnessDays) {
+    return {
+      eligible: false,
+      score: 0,
+      recommendation: "SKIP",
+      remoteEligibility,
+      matchedSkills,
+      missingSkills,
+      reason: `Posted ${postedDays} days ago (exceeds ${maxFreshnessDays}-day limit)`,
+    };
+  }
+
+  if (EXCLUDED_TITLE_PATTERN.test(job.title)) {
+    return {
+      eligible: false,
+      score: 0,
+      recommendation: "SKIP",
+      remoteEligibility,
+      matchedSkills,
+      missingSkills,
+      reason: "Excluded non-target title",
+    };
+  }
+
+  // 1. Core technical alignment (35 pts)
+  const techRatio = jobSkills.length > 0 ? matchedSkills.length / jobSkills.length : 0.4;
+  const techScore = Math.round(techRatio * 35);
+
+  // 2. Relevant professional experience (25 pts)
+  const expRange = parseExperienceRange(`${job.experienceText} ${job.snippet}`);
+  let expScore = 18;
+  if (expRange) {
+    if (experienceYears >= expRange.min && experienceYears <= expRange.max) expScore = 25;
+    else if (experienceYears >= expRange.min - 1 && experienceYears <= expRange.max + 2) expScore = 20;
+    else if (expRange.min > experienceYears + 4) expScore = 5;
+    else expScore = 12;
+  }
+
+  // 3. Azure & Terraform alignment (15 pts)
+  const hasAzure = /\bazure\b/i.test(haystack);
+  const hasTerraform = /\bterraform\b/i.test(haystack);
+  const azureTfScore = hasAzure && hasTerraform ? 15 : hasAzure || hasTerraform ? 10 : 3;
+
+  // 4. DevOps / DevSecOps alignment (10 pts)
+  const devsecopsScore = /\b(devsecops|devops|ci\/cd|github actions|azure devops|kubernetes|aks)\b/i.test(
+    haystack,
+  )
+    ? 10
+    : 4;
+
+  // 5. Remote eligibility from India (10 pts)
+  const remoteScore =
+    remoteEligibility.tier === "global_remote" || remoteEligibility.tier === "india_local"
+      ? 10
+      : 6;
+
+  // 6. Seniority alignment (5 pts)
+  const seniorityScore = /\b(senior|lead|staff|principal|architect|platform)\b/i.test(job.title)
+    ? 5
+    : 3;
+
+  const score = Math.min(
+    100,
+    techScore + expScore + azureTfScore + devsecopsScore + remoteScore + seniorityScore,
+  );
+
+  let recommendation: JdRecommendation = "SKIP";
+  if (score >= 70) {
+    recommendation = remoteEligibility.tier === "unverified_remote" && score < 80 ? "REVIEW" : "APPLY";
+  } else if (score >= 60) {
+    recommendation = "REVIEW";
+  }
+
+  return {
+    eligible: recommendation !== "SKIP",
+    score,
+    recommendation,
+    remoteEligibility,
+    matchedSkills,
+    missingSkills,
+    reason: `JD Score ${score}/100 (${recommendation}) · ${remoteEligibility.reason}`,
   };
 }
