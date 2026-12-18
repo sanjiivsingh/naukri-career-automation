@@ -7,6 +7,7 @@ import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../config.js";
+import { loginLinkedInInteractive } from "../linkedin.js";
 import {
   loadUnansweredQuestions,
   removeUnansweredQuestion,
@@ -920,6 +921,11 @@ async function main(): Promise<void> {
     );
     const msg = await disableSchedule();
     ok(`carauto ${cmd === "pause" ? "PAUSED" : "STOPPED"}: ${msg}`);
+    return;
+  }
+  if (cmd === "linkedin-login") {
+    const paths = await ensureAppPaths(getAppPaths());
+    await loginLinkedInInteractive(paths.state);
     return;
   }
   if (cmd === "now") {

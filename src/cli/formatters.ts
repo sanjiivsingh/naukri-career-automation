@@ -75,6 +75,7 @@ Useful Commands:
   carauto jobs                  Search and rank matching jobs (dry-run)
   carauto apps                  List tracked job applications
   carauto report                Send daily digest report email
+  carauto linkedin-login        Sign in to LinkedIn once to save session
   carauto doctor                Diagnose runtime, browser, paths, and credentials
   carauto verify                Verify configuration, resume, and Chromium readiness
   carauto update                Check and install latest GitHub Release binary
