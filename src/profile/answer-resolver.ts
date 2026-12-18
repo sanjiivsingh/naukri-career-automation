@@ -128,6 +128,25 @@ export function resolveCandidateAnswer(
     };
   }
 
+  if (/hourly\s*rate|rate\s*per\s*hour|\$\s*\/\s*hr|usd\s*\/\s*hr/i.test(q)) {
+    if (profile.expectedHourlyRate?.provenance === "CONFIRMED" && profile.expectedHourlyRate.value) {
+      return {
+        resolved: true,
+        value: profile.expectedHourlyRate.value,
+        provenance: "CONFIRMED",
+        questionKey: key,
+        reason: "Confirmed expected hourly rate",
+      };
+    }
+    return {
+      resolved: false,
+      value: null,
+      provenance: "UNKNOWN",
+      questionKey: key,
+      reason: "Expected hourly rate not confirmed by user",
+    };
+  }
+
   if (/expected\s*(?:annual\s*)?(?:ctc|salary|package|compensation)/i.test(q)) {
     if (profile.expectedCtc.provenance === "CONFIRMED" && profile.expectedCtc.value) {
       return {
@@ -281,7 +300,23 @@ export function resolveCandidateAnswer(
     };
   }
 
+  const foreignAuthMatch = q.match(
+    /\b(united\s+states|u\.s\.|us|uk|united\s+kingdom|germany|netherlands|ireland|singapore|uae|united\s+arab\s+emirates|canada|australia|european\s+union|eu)\b/i,
+  );
+  const authorizedCountries = (profile.authorizedCountries?.value ?? ["India"]).map((c) =>
+    c.toLowerCase(),
+  );
+
   if (/require\s*(?:visa\s*)?sponsorship|need\s*sponsorship/i.test(q)) {
+    if (foreignAuthMatch && !authorizedCountries.some((c) => foreignAuthMatch[1].toLowerCase().includes(c))) {
+      return {
+        resolved: true,
+        value: "Yes",
+        provenance: "CONFIRMED",
+        questionKey: key,
+        reason: `Work authorization is India-only; sponsorship/EOR needed for ${foreignAuthMatch[1]}`,
+      };
+    }
     const auth = profile.screeningDefaults?.workAuthorized ?? true;
     return {
       resolved: true,
@@ -293,6 +328,15 @@ export function resolveCandidateAnswer(
   }
 
   if (/legally\s*authorized|authorized\s*to\s*work|eligible\s*to\s*work|work\s*permit/i.test(q)) {
+    if (foreignAuthMatch && !authorizedCountries.some((c) => foreignAuthMatch[1].toLowerCase().includes(c))) {
+      return {
+        resolved: true,
+        value: "No",
+        provenance: "CONFIRMED",
+        questionKey: key,
+        reason: `Work authorization is India-only; do not claim authorization in ${foreignAuthMatch[1]}`,
+      };
+    }
     const auth = profile.screeningDefaults?.workAuthorized ?? true;
     return {
       resolved: true,

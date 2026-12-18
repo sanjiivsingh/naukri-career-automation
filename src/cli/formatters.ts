@@ -68,8 +68,8 @@ Core Commands:
   carauto help                  Show this help message
 
 Useful Commands:
-  carauto profile [show|edit|defaults|answer|audit]
-                                View, edit, set screening defaults, or answer skipped questions
+  carauto profile [show|edit|defaults|remote|answer|audit]
+                                View/edit profile, remote countries, screening defaults, or answer questions
   carauto resumes [list|select|add|validate|status|refresh]
                                 Manage, import, and standardize resume PDFs
   carauto jobs                  Search and rank matching jobs (dry-run)
