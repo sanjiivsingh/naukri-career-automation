@@ -4,6 +4,8 @@ import path from "node:path";
 import { getAppDataRoot } from "../storage/storage-manager.js";
 import { getChromium, getPlaywrightSearchDirs } from "./playwright-loader.js";
 
+export const PLAYWRIGHT_RUNTIME_VERSION = "1.58.2";
+
 export interface BrowserStatus {
   installed: boolean;
   executablePath: string;
@@ -52,7 +54,7 @@ export function installBrowser(projectDir = process.cwd(), force = false): Brows
     try {
       execFileSync(
         "npm",
-        ["install", "--prefix", runtimeDir, "--no-save", "playwright@1.55.0"],
+        ["install", "--prefix", runtimeDir, "--no-save", `playwright@${PLAYWRIGHT_RUNTIME_VERSION}`],
         { stdio: "inherit", shell: process.platform === "win32" },
       );
       cliPath = findPlaywrightCli(projectDir);
@@ -68,7 +70,7 @@ export function installBrowser(projectDir = process.cwd(), force = false): Brows
       shell: isSeaRuntime() && process.platform === "win32",
     });
   } else {
-    execFileSync("npx", ["--yes", "playwright@1.55.0", ...args], {
+    execFileSync("npx", ["--yes", `playwright@${PLAYWRIGHT_RUNTIME_VERSION}`, ...args], {
       stdio: "inherit",
       shell: process.platform === "win32",
     });

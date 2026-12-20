@@ -595,10 +595,13 @@ export async function runLinkedInAutomation(
       context = await getChromium().launchPersistentContext(profileDir, launchOpts);
     } catch (launchErr) {
       const msg = launchErr instanceof Error ? launchErr.message : String(launchErr);
-      if (/ProcessSingleton|SingletonLock|Permission denied/i.test(msg)) {
+      if (/ProcessSingleton|SingletonLock|Permission denied|Target page, context or browser has been closed|SIGTRAP|pickle/i.test(msg)) {
         const fallbackDir = path.join(os.tmpdir(), "carauto-linkedin-profile");
-        logWarn(`LinkedIn profile lock/permission issue; retrying with ${fallbackDir}`);
-        context = await getChromium().launchPersistentContext(fallbackDir, launchOpts);
+        logWarn(`LinkedIn profile lock/browser crash issue; retrying with ${fallbackDir}`);
+        context = await getChromium().launchPersistentContext(fallbackDir, {
+          ...launchOpts,
+          args: [],
+        });
       } else {
         throw launchErr;
       }
