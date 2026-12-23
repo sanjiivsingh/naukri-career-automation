@@ -90,10 +90,16 @@ test("evaluateInternationalJd enforces hard location filter even on high technic
 test("buildLinkedInSearchUrl adds f_WT=2 when linkedinRemoteOnly is true", () => {
   const config = loadConfig();
   config.linkedinRemoteOnly = true;
+  config.linkedinEasyApplyOnly = false;
   const url = buildLinkedInSearchUrl("DevSecOps Engineer", config, "United Kingdom");
   assert.ok(url.includes("f_WT=2"));
+  assert.ok(!url.includes("f_AL=true"));
   assert.ok(url.includes("location=United+Kingdom"));
   assert.ok(url.includes("sortBy=DD"));
+
+  config.linkedinEasyApplyOnly = true;
+  const easyOnlyUrl = buildLinkedInSearchUrl("DevSecOps Engineer", config, "United Kingdom");
+  assert.ok(easyOnlyUrl.includes("f_AL=true"));
 });
 
 test("resolveCandidateAnswer never claims US/UK/EU work authorization for India-only profile", () => {
