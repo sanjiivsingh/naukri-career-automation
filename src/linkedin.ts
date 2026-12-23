@@ -163,14 +163,16 @@ export function buildLinkedInSearchUrl(
 
 async function extractLinkedInCards(page: Page): Promise<JobListing[]> {
   return page.evaluate(() => {
-    const cards = Array.from(
+    const seenIds = new Set<string>();
+    const results: JobListing[] = [];
+
+    const legacyCards = Array.from(
       document.querySelectorAll(
         "li[data-occludable-job-id], div.job-card-container[data-job-id]",
       ),
     );
 
-    const results: JobListing[] = [];
-    for (const card of cards) {
+    for (const card of legacyCards) {
       const footerText =
         (
           card.querySelector(
@@ -187,7 +189,8 @@ async function extractLinkedInCards(page: Page): Promise<JobListing[]> {
         "";
       const linkEl = card.querySelector("a.job-card-list__title, a.job-card-container__link") as HTMLAnchorElement | null;
       const title = linkEl?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-      if (!id || !title) continue;
+      if (!id || !title || seenIds.has(id)) continue;
+      seenIds.add(id);
 
       const company =
         (card.querySelector(".artdeco-entity-lockup__subtitle, .job-card-container__primary-description") as HTMLElement | null)
@@ -203,11 +206,58 @@ async function extractLinkedInCards(page: Page): Promise<JobListing[]> {
         company,
         experienceText: "",
         location,
-        postedAgeText: "1 day ago", // f_TPR=r604800 already filters to past 7 days
+        postedAgeText: "1 day ago",
         snippet: (card as HTMLElement).innerText?.replace(/\s+/g, " ").trim() ?? "",
         url: `https://www.linkedin.com/jobs/view/${id}/`,
       });
     }
+
+    // LinkedIn 2026 /jobs/search-results/ UI uses componentkey="job-card-component-ref-<id>"
+    const refCards = Array.from(
+      document.querySelectorAll('div[componentkey^="job-card-component-ref-"]'),
+    );
+    for (const card of refCards) {
+      const ck = card.getAttribute("componentkey") ?? "";
+      const id = ck.replace("job-card-component-ref-", "").trim();
+      if (!id || seenIds.has(id)) continue;
+
+      const rawText = (card as HTMLElement).innerText ?? "";
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length === 0) continue;
+
+      // Skip already-applied jobs (footer/status line contains "Applied")
+      if (lines.some((l) => /\bapplied\b/i.test(l) && !/easy apply/i.test(l))) {
+        continue;
+      }
+
+      const title = lines[0]
+        .replace(/^Selected,\s*/i, "")
+        .replace(/\s*\(Verified job\)\s*$/i, "")
+        .trim();
+      if (!title) continue;
+      seenIds.add(id);
+
+      // Next distinct line (skipping duplicate title line if present) is usually company
+      let idx = 1;
+      if (lines[idx] && lines[idx].toLowerCase() === title.toLowerCase()) idx++;
+      const company = lines[idx] || "Unknown Company";
+      const location = lines[idx + 1] || "";
+
+      results.push({
+        jobId: `li:${id}`,
+        title,
+        company,
+        experienceText: "",
+        location,
+        postedAgeText: "1 day ago",
+        snippet: rawText.replace(/\s+/g, " ").trim(),
+        url: `https://www.linkedin.com/jobs/view/${id}/`,
+      });
+    }
+
     return results;
   });
 }
@@ -810,7 +860,7 @@ export async function runLinkedInAutomation(
         await page.waitForTimeout(1200);
 
         const cards = await extractLinkedInCards(page);
-        log(`LinkedIn [${loc}] found ${cards.length} Easy Apply cards for "${keyword}".`);
+        log(`LinkedIn [${loc}] found ${cards.length} unapplied job cards for "${keyword}".`);
         for (const card of cards) {
           if (!discovered.has(card.jobId)) {
             discovered.set(card.jobId, card);
