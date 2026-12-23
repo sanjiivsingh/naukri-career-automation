@@ -150,9 +150,11 @@ export function buildLinkedInSearchUrl(
     keywords: keyword,
     location: locationOverride || config.linkedinLocation,
     f_TPR: "r604800", // Past week (7 days)
-    f_AL: "true", // Easy Apply only
     sortBy: "DD", // Most recent / latest jobs first
   });
+  if (config.linkedinEasyApplyOnly) {
+    params.set("f_AL", "true"); // Easy Apply only when explicitly enabled
+  }
   if (config.linkedinRemoteOnly) {
     params.set("f_WT", "2"); // LinkedIn Remote work-type filter
   }
@@ -427,9 +429,152 @@ async function fillLinkedInInputs(
   }
 }
 
+async function applyExternalLinkedInJob(
+  page: Page,
+  job: JobListing,
+  resume: ResolvedResume,
+  config: AppConfig,
+  resumeProfile: ResumeProfile,
+  screeningCtx?: ScreeningInteractionContext,
+): Promise<{ status: JobOutcomeStatus; reason: string }> {
+  const applyBtn = await firstVisible([
+    page.locator("button.jobs-apply-button:not(:has-text('Easy Apply'))").first(),
+    page.locator("a.jobs-apply-button").first(),
+    page.getByRole("button", { name: /^apply$/i }).first(),
+    page.getByRole("link", { name: /^apply$/i }).first(),
+  ]);
+  if (!applyBtn) {
+    return { status: "skipped_external", reason: "No Easy Apply or external Apply button found" };
+  }
+
+  if (config.dryRun) {
+    return {
+      status: "dry_run_match",
+      reason: "DRY_RUN enabled; external Apply button verified",
+    };
+  }
+
+  const context = page.context();
+  const pagePromise = context.waitForEvent("page", { timeout: 10000 }).catch(() => null);
+  await applyBtn.click().catch(() => {});
+  const extPage = await pagePromise;
+  if (!extPage) {
+    return { status: "skipped_external", reason: "External application did not open a new tab" };
+  }
+
+  try {
+    await extPage.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
+    await extPage.waitForTimeout(2000);
+
+    const bodyText = (await extPage.locator("body").innerText().catch(() => "")).toLowerCase();
+    if (/captcha|verify you are human|cloudflare|turnstile|hcaptcha|recaptcha/i.test(bodyText)) {
+      return { status: "skipped_external", reason: "Security/CAPTCHA challenge on external portal" };
+    }
+    if (/create an account|sign in to apply|already have an account/i.test(bodyText) && !(await extPage.locator("input[type='file']").count())) {
+      return { status: "skipped_external", reason: "External portal requires account creation or login" };
+    }
+
+    const fileInput = extPage.locator("input[type='file']").first();
+    if (await fileInput.count()) {
+      await fileInput.setInputFiles(resume.resumePath).catch(() => {});
+      await extPage.waitForTimeout(800);
+    }
+
+    const emailMatch = resumeProfile.rawText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const phoneMatch = resumeProfile.rawText.match(/(?:\+?\d[\d\s-]{8,15}\d)/);
+    const emailVal = emailMatch?.[0] || config.reportEmail || config.username || "";
+    const phoneVal = phoneMatch?.[0]?.replace(/\s+/g, " ").trim() || "";
+    const firstNameLine = resumeProfile.rawText.split(/\r?\n/).map((l) => l.trim()).find((l) => /^[A-Za-z][A-Za-z\s]{2,40}$/.test(l)) || "Sanjeev Kumar Singh";
+    const fullName = firstNameLine;
+    const nameParts = fullName.trim().split(/\s+/);
+    const firstName = nameParts[0] || "Sanjeev";
+    const lastName = nameParts.slice(1).join(" ") || "Singh";
+
+    const inputs = await extPage.locator("input:not([type='hidden']):not([type='file']):not([type='submit']):not([type='button']), textarea").all();
+    for (const inp of inputs) {
+      if (!(await inp.isVisible().catch(() => false))) continue;
+      const cur = (await inp.inputValue().catch(() => "")).trim();
+      if (cur) continue;
+
+      const id = await inp.getAttribute("id");
+      const nameAttr = (await inp.getAttribute("name")) || "";
+      const placeholder = (await inp.getAttribute("placeholder")) || "";
+      const aria = (await inp.getAttribute("aria-label")) || "";
+      const lblText = id
+        ? await extPage.locator(`label[for="${id}"]`).first().innerText().catch(() => "")
+        : "";
+      const hint = `${lblText} ${nameAttr} ${placeholder} ${aria}`.toLowerCase();
+
+      if (/first.?name|given.?name/i.test(hint)) {
+        await inp.fill(firstName).catch(() => {});
+      } else if (/last.?name|family.?name|surname/i.test(hint)) {
+        await inp.fill(lastName).catch(() => {});
+      } else if (/full.?name|^name$|your name/i.test(hint)) {
+        await inp.fill(fullName).catch(() => {});
+      } else if (/e-?mail/i.test(hint) && emailVal) {
+        await inp.fill(emailVal).catch(() => {});
+      } else if (/phone|mobile|tel/i.test(hint) && phoneVal) {
+        await inp.fill(phoneVal).catch(() => {});
+      } else if (/linkedin/i.test(hint)) {
+        await inp.fill("https://www.linkedin.com/in/sanjiivsingh/").catch(() => {});
+      } else if (/github/i.test(hint)) {
+        await inp.fill("https://github.com/sanjiivsingh").catch(() => {});
+      } else if (/location|city|country/i.test(hint)) {
+        await inp.fill("India").catch(() => {});
+      } else if (screeningCtx?.candidateProfile && lblText.trim()) {
+        const res = resolveCandidateAnswer(lblText, screeningCtx.candidateProfile, resumeProfile.rawText, "linkedin");
+        if (res.resolved && res.value) {
+          await inp.fill(res.value).catch(() => {});
+        }
+      }
+    }
+
+    // Check if any visible required field is still empty
+    const hasMissingRequired = await extPage.evaluate(() => {
+      const reqs = Array.from(document.querySelectorAll("input[required], select[required], textarea[required]"));
+      return reqs.some((el) => {
+        const htmlEl = el as HTMLInputElement;
+        if (htmlEl.type === "hidden" || htmlEl.offsetParent === null) return false;
+        if (htmlEl.type === "checkbox" || htmlEl.type === "radio") return false;
+        return !htmlEl.value || !htmlEl.value.trim();
+      });
+    });
+
+    if (hasMissingRequired) {
+      return {
+        status: "skipped_questionnaire",
+        reason: `External form has unanswered required fields (${extPage.url()})`,
+      };
+    }
+
+    const submitBtn = await firstVisible([
+      extPage.getByRole("button", { name: /submit application|submit|apply now|send application/i }).first(),
+      extPage.locator("button[type='submit'], input[type='submit']").first(),
+    ]);
+    if (!submitBtn) {
+      return { status: "skipped_external", reason: `No submit button found on external form (${extPage.url()})` };
+    }
+
+    await submitBtn.click().catch(() => {});
+    await extPage.waitForTimeout(3000);
+    const afterText = (await extPage.locator("body").innerText().catch(() => "")).toLowerCase();
+    if (/thank you|application (?:has been )?(?:received|submitted)|successfully applied|we received your application/i.test(afterText)) {
+      return { status: "applied", reason: `Submitted on external portal (${extPage.url()})` };
+    }
+
+    return {
+      status: "skipped_external",
+      reason: `External submission unconfirmed (${extPage.url()})`,
+    };
+  } finally {
+    await extPage.close().catch(() => {});
+  }
+}
+
 async function applyLinkedInJob(
   page: Page,
   job: JobListing,
+  resume: ResolvedResume,
   config: AppConfig,
   resumeProfile: ResumeProfile,
   screeningCtx?: ScreeningInteractionContext,
@@ -496,7 +641,7 @@ async function applyLinkedInJob(
   ]);
 
   if (!easyApplyBtn) {
-    return { status: "skipped_external", reason: "No Easy Apply button found" };
+    return applyExternalLinkedInJob(page, job, resume, config, resumeProfile, screeningCtx);
   }
 
   if (config.dryRun) {
@@ -510,6 +655,11 @@ async function applyLinkedInJob(
   await page.waitForTimeout(1500);
 
   for (let step = 0; step < 6; step++) {
+    const fileInput = page.locator(".jobs-easy-apply-modal input[type='file'], [role='dialog'] input[type='file']").first();
+    if (await fileInput.count()) {
+      await fileInput.setInputFiles(resume.resumePath).catch(() => {});
+      await page.waitForTimeout(600);
+    }
     await fillLinkedInInputs(page, job, config, resumeProfile.rawText, screeningCtx);
 
     const submitBtn = await firstVisible([
@@ -649,7 +799,7 @@ export async function runLinkedInAutomation(
     for (const loc of searchLocations.slice(0, 10)) {
       for (const keyword of config.jobKeywords.slice(0, 4)) {
         const url = buildLinkedInSearchUrl(keyword, config, loc);
-        log(`LinkedIn searching (${loc}${config.linkedinRemoteOnly ? ", Remote f_WT=2" : ""}, past 7d, Easy Apply): "${keyword}"`);
+        log(`LinkedIn searching (${loc}${config.linkedinRemoteOnly ? ", Remote f_WT=2" : ""}, past 7d${config.linkedinEasyApplyOnly ? ", Easy Apply" : ", Easy + External Apply"}): "${keyword}"`);
         await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
         await page.waitForTimeout(2500);
         await page.evaluate(() => {
@@ -697,7 +847,7 @@ export async function runLinkedInAutomation(
       if (count >= remainingCap) break;
 
       log(`LinkedIn [${match.score}/100] "${job.title}" @ ${job.company}`);
-      const outcome = await applyLinkedInJob(page, job, config, profile, screeningCtx);
+      const outcome = await applyLinkedInJob(page, job, resume, config, profile, screeningCtx);
       log(`LinkedIn outcome: ${outcome.status} — ${outcome.reason}`);
 
       if (outcome.status === "applied" || outcome.status === "dry_run_match") {
