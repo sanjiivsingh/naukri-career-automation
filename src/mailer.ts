@@ -18,6 +18,8 @@ export interface RunReportData {
   allJobsToday: AppliedJobRecord[];
   marketInsights?: MarketInsights;
   errors: string[];
+  profileOnlyMode?: boolean;
+  performedActions?: string[];
 }
 
 function escapeHtml(text: string): string {
@@ -96,16 +98,23 @@ export async function sendRunReport(
   const groupedQuestions = groupUnansweredQuestions(skippedQuestionnaire);
   const insights = report.marketInsights;
   const totalSkipped = skippedExternal.length + skippedQuestionnaire.length;
+  const isProfileOnly = Boolean(report.profileOnlyMode);
 
-  const subject =
-    totalToday > 0
+  const subject = isProfileOnly
+    ? `carauto Confirmation · Resume & Profile Updated (${report.resumeFilename}) — ${report.date}`
+    : totalToday > 0
       ? `carauto Report · ${totalToday} Applied (Naukri: ${naukriApplied.length}, LinkedIn: ${linkedinApplied.length}) — ${report.date}`
       : pendingVerification.length > 0
         ? `carauto Report · ${pendingVerification.length} Pending Verification, ${totalSkipped} Skipped — ${report.date}`
         : `carauto Report · 0 Applied, ${totalSkipped} Skipped — ${report.date}`;
 
-  const jobListText =
-    report.appliedToday.length === 0
+  const actionsListText = (report.performedActions ?? [])
+    .map((a, idx) => `${idx + 1}. ${a}`)
+    .join("\n");
+
+  const jobListText = isProfileOnly
+    ? `Job applications skipped (Resume & Profile Update Only mode).\n\n=== Actions Performed ===\n${actionsListText || "Resume & Naukri profile updated."}`
+    : report.appliedToday.length === 0
       ? "No confirmed new applications today."
       : report.appliedToday
           .map(
@@ -116,18 +125,30 @@ export async function sendRunReport(
           )
           .join("\n");
 
-  const textBody = [
-    `carauto Daily Report (${report.date} · ${report.slot.toUpperCase()})`,
-    `Resume             : ${report.resumeFilename} (${report.resumeStatus})`,
-    `Confirmed Applied  : ${totalToday} (Naukri: ${naukriApplied.length}, LinkedIn: ${linkedinApplied.length})`,
-    `Pending Check      : ${pendingVerification.length}`,
-    `Skipped            : ${totalSkipped} (External: ${skippedExternal.length}, Questionnaire: ${skippedQuestionnaire.length})`,
-    `Already Applied    : ${alreadyApplied.length}`,
-    `Failed             : ${failed.length}`,
-    "",
-    "=== Jobs Applied Today ===",
-    jobListText,
-    groupedQuestions.length > 0
+  const textBody = isProfileOnly
+    ? [
+        `carauto Resume & Profile Update Confirmation (${report.date} · ${report.slot.toUpperCase()})`,
+        `Mode               : Resume & Profile Update Only (No job applications)`,
+        `Resume             : ${report.resumeFilename} (${report.resumeStatus})`,
+        "",
+        "=== Actions Performed ===",
+        actionsListText || "Resume standardized and Naukri profile updated.",
+        report.errors.length > 0 ? `\n=== Warnings ===\n${report.errors.join("\n")}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : [
+        `carauto Daily Report (${report.date} · ${report.slot.toUpperCase()})`,
+        `Resume             : ${report.resumeFilename} (${report.resumeStatus})`,
+        `Confirmed Applied  : ${totalToday} (Naukri: ${naukriApplied.length}, LinkedIn: ${linkedinApplied.length})`,
+        `Pending Check      : ${pendingVerification.length}`,
+        `Skipped            : ${totalSkipped} (External: ${skippedExternal.length}, Questionnaire: ${skippedQuestionnaire.length})`,
+        `Already Applied    : ${alreadyApplied.length}`,
+        `Failed             : ${failed.length}`,
+        "",
+        "=== Jobs Applied Today ===",
+        jobListText,
+        groupedQuestions.length > 0
       ? [
           "",
           "=== Top Unanswered Questions (run 'carauto profile answer' to fix) ===",

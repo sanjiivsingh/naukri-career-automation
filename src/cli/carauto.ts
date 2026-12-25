@@ -386,7 +386,16 @@ async function cmdSetup(): Promise<void> {
       required: true,
       validate: (v) => (/^\d+$/.test(v) && Number(v) <= 100 ? null : "Enter 0-100."),
     });
-    const authFull = await promptText(rl, "Authorize Full-Automation submissions? (yes/no)", {
+    const modeChoice = await promptText(
+      rl,
+      "Automation scope: [1] Full Job Application, [2] Resume & Profile Update Only (no job applications)",
+      {
+        defaultValue: profile.automation.profileOnlyMode ? "2" : "1",
+        required: true,
+        validate: (v) => (/^[12]$/.test(v) ? null : "Enter 1 or 2."),
+      },
+    );
+    const authFull = await promptText(rl, "Authorize scheduled daily automation? (yes/no)", {
       defaultValue: profile.automation.authorizedFullAuto ? "yes" : "no",
       required: true,
       validate: (v) => (/^(y|yes|n|no)$/i.test(v) ? null : "Enter yes or no."),
@@ -407,6 +416,7 @@ async function cmdSetup(): Promise<void> {
       profile.noticePeriodDays = makeField(Number(notice), "CONFIRMED", 1);
     }
     profile.automation.minMatchScore = Number(minScore);
+    profile.automation.profileOnlyMode = modeChoice === "2";
     profile.automation.authorizedFullAuto = /^y/i.test(authFull);
 
     await promptScheduleConfig(rl, profile);
@@ -938,7 +948,9 @@ async function main(): Promise<void> {
   }
   if (cmd === "run") {
     let modeVal: string | undefined =
-      args[1] === "semi" || args[1] === "full" ? args[1] : undefined;
+      args[1] === "semi" || args[1] === "full" || args[1] === "profile-only"
+        ? args[1]
+        : undefined;
     if (!modeVal && args.includes("--mode")) {
       modeVal = args[args.indexOf("--mode") + 1];
     }
@@ -946,16 +958,20 @@ async function main(): Promise<void> {
       const rl = readline.createInterface({ input, output });
       try {
         const ans = (
-          await rl.question("Select mode ([1] Semi-Automation, [2] Full-Automation, default 1): ")
+          await rl.question(
+            "Select mode ([1] Semi-Automation, [2] Full-Automation, [3] Resume & Profile Only, default 1): ",
+          )
         ).trim();
-        modeVal = ans === "2" ? "full" : "semi";
+        modeVal = ans === "2" ? "full" : ans === "3" ? "profile-only" : "semi";
       } finally {
         rl.close();
       }
     }
+    const profileOnly = modeVal === "profile-only" || args.includes("--profile-only");
     const mode = modeVal === "semi" ? "semi" : "full";
     return executeAutomationRun({
       mode,
+      profileOnly,
       dryRun: args.includes("--dry-run"),
       sendReport: args.includes("--send-report"),
     });

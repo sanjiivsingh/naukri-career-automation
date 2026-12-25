@@ -27,6 +27,7 @@ import {
   listValidResumePdfs,
   renameResumeFromNaukriProfileIfNeeded,
   resolveAndValidateResume,
+  syncNaukriProfileFromResume,
   updateResumeOnNaukri,
 } from "../resume.js";
 import { CredentialManager } from "../security/credential-manager.js";
@@ -56,6 +57,7 @@ export interface RunOptions {
   dryRun?: boolean;
   sendReport?: boolean;
   refreshResumeOnly?: boolean;
+  profileOnly?: boolean;
   force?: boolean;
 }
 
@@ -240,6 +242,14 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
 
     await profileManager.save(profileData);
 
+    const isProfileOnly =
+      Boolean(options.profileOnly) || Boolean(profileData.automation.profileOnlyMode);
+    if (isProfileOnly) {
+      config.autoApplyEnabled = false;
+      config.linkedinEnabled = false;
+      log("Mode: Resume & Profile Update Only (job applications disabled).");
+    }
+
     const forceRun = Boolean(options.force);
     const resumeDoneToday = !forceRun && (await hasDailyMarker(config.stateDir, "resume", today));
     const applyDoneThisSlot = !forceRun && (await hasSlotMarker(config.stateDir, "apply", today, slot));
@@ -263,6 +273,9 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
     let naukriAppliedThisRun = 0;
     let linkedinAppliedThisRun = 0;
     const runErrors: string[] = [];
+    const performedActions: string[] = [
+      `Resume validated/standardized: ${resume.filename}`,
+    ];
 
     const needsNaukri =
       options.refreshResumeOnly ||
@@ -302,6 +315,15 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
 
         if (options.refreshResumeOnly || (config.resumeUpdateEnabled && !resumeDoneToday)) {
           await updateResumeOnNaukri(page, resume);
+          performedActions.push(`Uploaded resume on Naukri: ${resume.filename}`);
+          if (isProfileOnly) {
+            const syncActions = await syncNaukriProfileFromResume(
+              page,
+              parsedResume,
+              config.experienceYears,
+            );
+            performedActions.push(...syncActions);
+          }
           if (!process.env.NOTICE_PERIOD_DAYS) {
             const detectedNotice = await detectNaukriNoticePeriodDays(page);
             if (detectedNotice !== null) {
@@ -313,6 +335,10 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
             await writeDailyMarker(config.stateDir, "resume", today);
           }
           resumeStatus = "Updated successfully";
+        }
+
+        if (isProfileOnly) {
+          performedActions.push("Job applications: Skipped (Resume & Profile Update Only mode)");
         }
 
         if (!options.refreshResumeOnly && config.autoApplyEnabled && (!applyDoneThisSlot || options.mode === "semi")) {
@@ -383,6 +409,8 @@ export async function executeAutomationRun(options: RunOptions): Promise<void> {
         allJobsToday,
         marketInsights,
         errors: runErrors,
+        profileOnlyMode: isProfileOnly,
+        performedActions,
       });
       if (sent) {
         await writeDailyMarker(config.stateDir, "email", today);
