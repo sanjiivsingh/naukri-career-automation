@@ -17,7 +17,7 @@ jobs:
         include:
           - os: windows-latest
             artifact: carauto-windows-x64.exe
-          - os: macos-14
+          - os: macos-15
             artifact: carauto-macos-arm64
           - os: macos-15-intel
             artifact: carauto-macos-x64
