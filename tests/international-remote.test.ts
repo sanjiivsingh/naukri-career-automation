@@ -7,6 +7,7 @@ import { buildLinkedInSearchUrl } from "../src/linkedin.js";
 import { resolveCandidateAnswer } from "../src/profile/answer-resolver.js";
 import { createEmptyProfile, makeField } from "../src/profile/profile-schema.js";
 import { extractProfileFromText } from "../src/resume-parser.js";
+import { buildRecruiterHeadline } from "../src/resume.js";
 
 test("evaluateRemoteEligibilityFromIndia rejects US-only, clearance, and relocation jobs", () => {
   const usOnly = evaluateRemoteEligibilityFromIndia(
@@ -133,4 +134,17 @@ test("resolveCandidateAnswer never claims US/UK/EU work authorization for India-
   );
   assert.equal(hourly.resolved, true);
   assert.equal(hourly.value, "$20-30/hr");
+});
+
+test("buildRecruiterHeadline packs Azure/Terraform/DevSecOps keywords within 250 chars", () => {
+  const sampleText =
+    "Azure Cloud Platform Engineer | Infrastructure Architect | Terraform | Azure Landing Zones | Hub-and-Spoke | DevSecOps | AKS | Kubernetes | Docker | Azure DevOps | GitHub Actions | Entra ID | RBAC | Key Vault | Azure Policy | Checkov | Trivy";
+  const profile = extractProfileFromText(sampleText, "DevSecOps");
+  const headline = buildRecruiterHeadline(profile, 7, 250);
+  assert.ok(headline.length <= 250);
+  assert.ok(headline.includes("Azure Cloud Platform Engineer"));
+  assert.ok(headline.includes("Terraform"));
+  assert.ok(headline.includes("Azure Landing Zones"));
+  assert.ok(headline.includes("DevSecOps"));
+  assert.ok(headline.includes("7+ Yrs"));
 });
