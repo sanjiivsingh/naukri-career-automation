@@ -334,6 +334,84 @@ export async function detectNaukriNoticePeriodDays(page: Page): Promise<number |
   return null;
 }
 
+const PRIORITY_RECRUITER_KEYWORDS: Array<[RegExp, string]> = [
+  [/\bazure\b/i, "Azure"],
+  [/\bterraform\b/i, "Terraform"],
+  [/landing\s+zone/i, "Azure Landing Zones"],
+  [/hub[\s-]+and[\s-]+spoke/i, "Hub-and-Spoke"],
+  [/\bdevsecops\b/i, "DevSecOps"],
+  [/\baks\b/i, "AKS"],
+  [/\bkubernetes\b/i, "Kubernetes"],
+  [/\bdocker\b/i, "Docker"],
+  [/azure\s+devops/i, "Azure DevOps"],
+  [/github\s+actions/i, "GitHub Actions"],
+  [/\bci\s*\/\s*cd\b/i, "CI/CD"],
+  [/entra\s+id/i, "Entra ID"],
+  [/\brbac\b/i, "RBAC"],
+  [/key\s+vault/i, "Key Vault"],
+  [/azure\s+policy/i, "Azure Policy"],
+  [/private\s+endpoint/i, "Private Endpoints"],
+  [/azure\s+firewall/i, "Azure Firewall"],
+  [/\bcheckov\b/i, "Checkov"],
+  [/\btrivy\b/i, "Trivy"],
+  [/\binfracost\b/i, "Infracost"],
+  [/app\s+service/i, "App Service"],
+  [/\bpostgresql\b/i, "PostgreSQL"],
+  [/\biac\b|infrastructure\s+as\s+code/i, "IaC"],
+];
+
+export function buildRecruiterHeadline(
+  resumeProfile: ResumeProfile,
+  experienceYears: number,
+  maxLen = 250,
+): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const addPart = (p: string): void => {
+    const clean = p.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    parts.push(clean);
+  };
+
+  // Core role positioning from resume
+  if (/azure\s+cloud\s+platform\s+engineer/i.test(resumeProfile.rawText)) {
+    addPart("Azure Cloud Platform Engineer");
+  }
+  if (/infrastructure\s+architect/i.test(resumeProfile.rawText)) {
+    addPart("Infrastructure Architect");
+  }
+  for (const r of resumeProfile.roleTerms.slice(0, 3)) {
+    addPart(r.replace(/\bdevops\b/gi, "DevOps").replace(/\bdevsecops\b/gi, "DevSecOps").replace(/\bazure\b/gi, "Azure"));
+  }
+  if (parts.length === 0) addPart("Azure Cloud Platform & DevSecOps Engineer");
+
+  // Priority Azure, Terraform & DevSecOps recruiter keywords supported by resume
+  for (const [re, label] of PRIORITY_RECRUITER_KEYWORDS) {
+    if (re.test(resumeProfile.rawText)) {
+      addPart(label);
+    }
+  }
+  for (const sk of resumeProfile.skills) {
+    addPart(sk);
+  }
+
+  const suffix = ` | ${experienceYears}+ Yrs`;
+  let headline = "";
+  for (const part of parts) {
+    const candidate = headline ? `${headline} | ${part}` : part;
+    if (candidate.length + suffix.length <= maxLen) {
+      headline = candidate;
+    }
+  }
+  if (!headline) {
+    headline = `Azure Cloud Platform Engineer | Terraform | DevSecOps`;
+  }
+  return `${headline}${suffix}`.slice(0, maxLen);
+}
+
 export async function syncNaukriProfileFromResume(
   page: Page,
   resumeProfile: ResumeProfile,
@@ -346,12 +424,10 @@ export async function syncNaukriProfileFromResume(
   });
   await page.waitForTimeout(2500);
 
-  // 1. Update Resume Headline from parsed resume role terms & skills
+  // 1. Update Resume Headline from parsed resume role terms & recruiter keywords
   const hlEdit = page.locator("#lazyResumeHead .edit, .resumeHeadline .edit").first();
   if (await hlEdit.count()) {
-    const roles = resumeProfile.roleTerms.slice(0, 3).join(" | ") || "Cloud & DevSecOps Engineer";
-    const topSkills = resumeProfile.skills.slice(0, 5).join(" | ");
-    const headline = `${roles}${topSkills ? ` | ${topSkills}` : ""} | ${experienceYears}+ Yrs`.slice(0, 245);
+    const headline = buildRecruiterHeadline(resumeProfile, experienceYears, 250);
     await hlEdit.click();
     await page.waitForTimeout(1200);
     const ta = page.locator("#resumeHeadlineTxt, textarea[placeholder*='headline']").first();
