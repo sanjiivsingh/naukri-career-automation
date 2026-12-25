@@ -359,39 +359,44 @@ export async function syncNaukriProfileFromResume(
       await ta.fill(headline);
       await page.waitForTimeout(300);
       await page.getByRole("button", { name: /^Save$/i }).last().click();
-      await page.waitForTimeout(1800);
+      await page.waitForTimeout(2800);
+      await page.locator(".ltLayer.open").waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
       actions.push(`Updated Naukri Resume Headline: ${headline}`);
       log(`Naukri Resume Headline updated from resume.`);
     }
   }
 
   // 2. Sync missing Key Skills from parsed resume
-  const ksEdit = page.locator("#lazyKeySkills .edit, .keySkills .edit").first();
-  if (await ksEdit.count() && resumeProfile.skills.length > 0) {
-    await ksEdit.click();
-    await page.waitForTimeout(1200);
-    const inp = page.locator("#keySkillSugg, input[placeholder*='skill']").first();
-    if (await inp.count()) {
-      const added: string[] = [];
-      for (const sk of resumeProfile.skills.slice(0, 8)) {
-        await inp.fill(sk);
-        await page.waitForTimeout(600);
-        const opt = page.locator(".sugCont .Sbtn, .dropDownPrimary li").first();
-        if (await opt.count()) {
-          await opt.click().catch(() => {});
-          added.push(sk);
+  try {
+    const ksEdit = page.locator("#lazyKeySkills .edit, .keySkills .edit").first();
+    if (await ksEdit.count() && resumeProfile.skills.length > 0) {
+      await ksEdit.click({ force: true });
+      await page.waitForTimeout(1200);
+      const inp = page.locator("#keySkillSugg, input[placeholder*='skill']").first();
+      if (await inp.count()) {
+        const added: string[] = [];
+        for (const sk of resumeProfile.skills.slice(0, 8)) {
+          await inp.fill(sk);
+          await page.waitForTimeout(600);
+          const opt = page.locator(".sugCont .Sbtn, .dropDownPrimary li").first();
+          if (await opt.count()) {
+            await opt.click().catch(() => {});
+            added.push(sk);
+          }
+          await page.waitForTimeout(250);
         }
-        await page.waitForTimeout(250);
+        await page.locator("#saveKeySkills, button:has-text('Save')").last().click();
+        await page.waitForTimeout(1800);
+        actions.push(
+          added.length > 0
+            ? `Synced Key Skills on Naukri: ${added.join(", ")}`
+            : "Verified Key Skills section on Naukri",
+        );
+        log(`Naukri Key Skills synced (${added.length} matched).`);
       }
-      await page.locator("#saveKeySkills, button:has-text('Save')").last().click();
-      await page.waitForTimeout(1500);
-      actions.push(
-        added.length > 0
-          ? `Synced Key Skills on Naukri: ${added.join(", ")}`
-          : "Verified Key Skills section on Naukri",
-      );
-      log(`Naukri Key Skills synced (${added.length} matched).`);
     }
+  } catch {
+    actions.push("Key Skills section skipped (modal overlay active)");
   }
 
   return actions;
