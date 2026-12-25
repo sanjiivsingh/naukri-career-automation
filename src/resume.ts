@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Page } from "playwright";
 import { checkSecurityChallenge, firstVisible } from "./browser.js";
 import { log } from "./logger.js";
-import { parseResumePdf } from "./resume-parser.js";
+import { parseResumePdf, type ResumeProfile } from "./resume-parser.js";
 import { getLocalDateString } from "./state.js";
 
 export interface ResolvedResume {
@@ -332,4 +332,67 @@ export async function detectNaukriNoticePeriodDays(page: Page): Promise<number |
   if (/2\s*months/i.test(body)) return 60;
   if (/3\s*months/i.test(body)) return 90;
   return null;
+}
+
+export async function syncNaukriProfileFromResume(
+  page: Page,
+  resumeProfile: ResumeProfile,
+  experienceYears: number,
+): Promise<string[]> {
+  const actions: string[] = [];
+  await page.goto("https://www.naukri.com/mnjuser/profile", {
+    waitUntil: "domcontentloaded",
+    timeout: 30000,
+  });
+  await page.waitForTimeout(2500);
+
+  // 1. Update Resume Headline from parsed resume role terms & skills
+  const hlEdit = page.locator("#lazyResumeHead .edit, .resumeHeadline .edit").first();
+  if (await hlEdit.count()) {
+    const roles = resumeProfile.roleTerms.slice(0, 3).join(" | ") || "Cloud & DevSecOps Engineer";
+    const topSkills = resumeProfile.skills.slice(0, 5).join(" | ");
+    const headline = `${roles}${topSkills ? ` | ${topSkills}` : ""} | ${experienceYears}+ Yrs`.slice(0, 245);
+    await hlEdit.click();
+    await page.waitForTimeout(1200);
+    const ta = page.locator("#resumeHeadlineTxt, textarea[placeholder*='headline']").first();
+    if (await ta.count()) {
+      await ta.fill(headline);
+      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: /^Save$/i }).last().click();
+      await page.waitForTimeout(1800);
+      actions.push(`Updated Naukri Resume Headline: ${headline}`);
+      log(`Naukri Resume Headline updated from resume.`);
+    }
+  }
+
+  // 2. Sync missing Key Skills from parsed resume
+  const ksEdit = page.locator("#lazyKeySkills .edit, .keySkills .edit").first();
+  if (await ksEdit.count() && resumeProfile.skills.length > 0) {
+    await ksEdit.click();
+    await page.waitForTimeout(1200);
+    const inp = page.locator("#keySkillSugg, input[placeholder*='skill']").first();
+    if (await inp.count()) {
+      const added: string[] = [];
+      for (const sk of resumeProfile.skills.slice(0, 8)) {
+        await inp.fill(sk);
+        await page.waitForTimeout(600);
+        const opt = page.locator(".sugCont .Sbtn, .dropDownPrimary li").first();
+        if (await opt.count()) {
+          await opt.click().catch(() => {});
+          added.push(sk);
+        }
+        await page.waitForTimeout(250);
+      }
+      await page.locator("#saveKeySkills, button:has-text('Save')").last().click();
+      await page.waitForTimeout(1500);
+      actions.push(
+        added.length > 0
+          ? `Synced Key Skills on Naukri: ${added.join(", ")}`
+          : "Verified Key Skills section on Naukri",
+      );
+      log(`Naukri Key Skills synced (${added.length} matched).`);
+    }
+  }
+
+  return actions;
 }

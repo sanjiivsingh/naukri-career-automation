@@ -52,6 +52,7 @@ export interface CandidateProfile {
   };
   automation: {
     authorizedFullAuto: boolean;
+    profileOnlyMode?: boolean;
     requirePerJobApproval: boolean;
     naukriEnabled: boolean;
     linkedinEnabled: boolean;
@@ -147,6 +148,7 @@ export function createEmptyProfile(): CandidateProfile {
     },
     automation: {
       authorizedFullAuto: false,
+      profileOnlyMode: false,
       requirePerJobApproval: false,
       naukriEnabled: true,
       linkedinEnabled: true,
